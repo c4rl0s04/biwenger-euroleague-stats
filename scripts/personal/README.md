@@ -5,6 +5,19 @@ This standalone Node script inspects the current `/api/v2/market` response and p
 BiwengerStats app or a scheduler. It does not expose a count of competing bids because the
 provided `/market` response contains no such field.
 
+Run it with no arguments in a terminal for the interactive flow:
+
+```bash
+node scripts/personal/biwenger-bid-probe.mjs
+```
+
+It fetches the market and the EuroLeague catalogue, lists players by name and price, asks for a
+selection and an integer bid amount, then displays a summary. It sends `POST /offers` only if you
+type `SI` at the final prompt. It refreshes the market and checks the listing again before sending.
+Your own listings and players with an outgoing waiting offer cannot be bid on through this flow.
+For another manager's player the offer's `to` field is that manager's ID; for a free player it is
+`null`.
+
 Use the attached JSON export without network access:
 
 ```bash
@@ -22,7 +35,7 @@ and `BIWENGER_USER_ID`; it discovers the API version through `/account`, with op
 node scripts/personal/biwenger-bid-probe.mjs --player 39771 --amount 1360000
 ```
 
-This prints the listing, deadline, your waiting offers and the proposed payload. It does not
+The argument-based command prints the listing, deadline, your waiting offers and the proposed payload. It does not
 send a bid. To submit once against a fresh `/market` read, add `--submit`. The script checks that
 the player is listed, your account has no waiting offer for them, the listing has more than two
 minutes left, and the amount falls between the listing price and your account's `maximumBid`.

@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildPurchaseOffer, checkSubmission, inspectMarket } from './biwenger-bid-probe.mjs';
+import {
+  buildMarketChoices,
+  buildPurchaseOffer,
+  checkSubmission,
+  inspectMarket,
+  parseBidAmount,
+  parseMarketSelection,
+} from './biwenger-bid-probe.mjs';
 
 const marketResponse = {
   status: 200,
@@ -24,13 +31,16 @@ test('extracts one listing and creates the observed purchase payload', () => {
 });
 
 test('refuses another POST when a waiting offer already exists', () => {
-  const market = inspectMarket({
-    ...marketResponse,
-    data: {
-      ...marketResponse.data,
-      offers: [{ requestedPlayers: [39771], status: 'waiting' }],
+  const market = inspectMarket(
+    {
+      ...marketResponse,
+      data: {
+        ...marketResponse.data,
+        offers: [{ requestedPlayers: [39771], status: 'waiting' }],
+      },
     },
-  }, 39771);
+    39771
+  );
   assert.throws(() => checkSubmission(market, 39771, 1_360_000, 1_900_000_000), /already has/);
 });
 
@@ -39,4 +49,60 @@ test('refuses an expired listing and invalid amounts', () => {
   assert.throws(() => checkSubmission(market, 39771, 1_360_000, 2_000_000_000), /closes/);
   assert.throws(() => checkSubmission(market, 39771, 999_999, 1_900_000_000), /below/);
   assert.throws(() => checkSubmission(market, 39771, 2_000_001, 1_900_000_000), /exceeds/);
+});
+
+test('lists named players and distinguishes sent offers from incoming offers', () => {
+  const response = {
+    ...marketResponse,
+    data: {
+      ...marketResponse.data,
+      sales: [
+        { player: { id: 2 }, price: 1_500_000, until: 2_000_000_000, user: { id: 22 } },
+        { player: { id: 1 }, price: 1_000_000, until: 2_000_000_000, user: null },
+      ],
+      offers: [
+        { requestedPlayers: [2], status: 'waiting', from: { id: 11 }, to: { id: 22 } },
+        { requestedPlayers: [1], status: 'waiting', from: null, to: { id: 11 } },
+      ],
+    },
+  };
+  const catalogue = { data: { players: { 1: { name: 'Álex' }, 2: { name: 'Zoran' } } } };
+  const choices = buildMarketChoices(response, catalogue, 11);
+  assert.deepEqual(
+    choices.map(({ name, hasOwnOffer }) => [name, hasOwnOffer]),
+    [
+      ['Álex', false],
+      ['Zoran', true],
+    ]
+  );
+  assert.equal(inspectMarket(response, 1, 11).ownOffers.length, 0);
+  assert.equal(inspectMarket(response, 2, 11).ownOffers.length, 1);
+  assert.deepEqual(buildPurchaseOffer(2, 1_600_000, 22), {
+    to: 22,
+    type: 'purchase',
+    amount: 1_600_000,
+    requestedPlayers: [2],
+  });
+});
+
+test('selection and amount prompts reject malformed input', () => {
+  assert.equal(parseMarketSelection(' 2 ', 3), 1);
+  assert.equal(parseMarketSelection('q', 3), null);
+  assert.equal(parseMarketSelection('4', 3), undefined);
+  assert.equal(parseMarketSelection('1x', 3), undefined);
+  assert.equal(parseBidAmount(' 1360000 '), 1_360_000);
+  assert.equal(parseBidAmount('1.360.000'), null);
+  assert.equal(parseBidAmount('0'), null);
+});
+
+test('refuses bids on the signed-in user’s own listing', () => {
+  const response = {
+    ...marketResponse,
+    data: {
+      ...marketResponse.data,
+      sales: [{ player: { id: 39771 }, price: 1_000_000, until: 2_000_000_000, user: { id: 11 } }],
+    },
+  };
+  const market = inspectMarket(response, 39771, 11);
+  assert.throws(() => checkSubmission(market, 39771, 1_360_000, 1_900_000_000, 11), /own listing/);
 });
