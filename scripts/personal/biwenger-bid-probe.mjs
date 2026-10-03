@@ -138,6 +138,16 @@ export function parseBidAmount(input) {
   return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
 }
 
+export function resolveApiVersion(account, fallback) {
+  const version = account?.data?.version ?? account?.version ?? fallback;
+  if (typeof version !== 'string' && typeof version !== 'number') {
+    throw new Error('API version unavailable from /account and fallback');
+  }
+  const value = String(version).trim();
+  if (!/^\d+$/.test(value)) throw new Error('Invalid Biwenger API version');
+  return value;
+}
+
 function euros(amount) {
   return `${new Intl.NumberFormat('es-ES').format(amount)} €`;
 }
@@ -170,7 +180,23 @@ async function request(path, { method = 'GET', body, token, leagueId, userId, ve
   } catch {
     throw new Error(`${method} ${path} failed; result unknown. Inspect Biwenger before retrying`);
   }
-  if (!response.ok) throw new Error(`${method} ${path} returned HTTP ${response.status}`);
+  if (!response.ok) {
+    let detail = '';
+    try {
+      const errorBody = await response.json();
+      const message = errorBody?.message ?? errorBody?.error?.message;
+      if (
+        typeof message === 'string' &&
+        message.length <= 160 &&
+        !/token|bearer|authorization|password|cookie/i.test(message)
+      ) {
+        detail = `: ${message.replace(/[\r\n\t]/g, ' ')}`;
+      }
+    } catch {
+      // The status alone is enough when the provider does not return JSON.
+    }
+    throw new Error(`${method} ${path} returned HTTP ${response.status}${detail}`);
+  }
   try {
     return await response.json();
   } catch {
@@ -319,8 +345,7 @@ async function main() {
       );
     }
     const account = await request('/account', credentials);
-    version = account.version ?? process.env.BIWENGER_API_VERSION_FALLBACK;
-    if (!version) throw new Error('API version unavailable from /account and fallback');
+    version = resolveApiVersion(account, process.env.BIWENGER_API_VERSION_FALLBACK);
     response = await request('/market', { ...credentials, version });
   }
 

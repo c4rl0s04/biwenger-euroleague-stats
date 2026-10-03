@@ -7,6 +7,7 @@ import {
   inspectMarket,
   parseBidAmount,
   parseMarketSelection,
+  resolveApiVersion,
 } from './biwenger-bid-probe.mjs';
 
 const marketResponse = {
@@ -105,4 +106,11 @@ test('refuses bids on the signed-in user’s own listing', () => {
   };
   const market = inspectMarket(response, 39771, 11);
   assert.throws(() => checkSubmission(market, 39771, 1_360_000, 1_900_000_000, 11), /own listing/);
+});
+
+test('uses the current API version returned inside account data', () => {
+  assert.equal(resolveApiVersion({ data: { version: 631 } }, '630'), '631');
+  assert.equal(resolveApiVersion({ version: 631 }, '630'), '631');
+  assert.equal(resolveApiVersion({}, '630'), '630');
+  assert.throws(() => resolveApiVersion({}, undefined), /unavailable/);
 });
