@@ -12,9 +12,11 @@ node scripts/personal/biwenger-bid-probe.mjs --fixture '/path/to/market-response
 ```
 
 For a current, read-only request, provide your own account credentials through environment
-variables. Do not commit a token or paste it into a command line. The script reads
-`BIWENGER_TOKEN`, `BIWENGER_LEAGUE_ID`, and `BIWENGER_USER_ID`; it discovers the API version
-through `/account`, with optional `BIWENGER_API_VERSION_FALLBACK` as in the app client.
+variables or a Git-ignored `.env.local` in this worktree. The script loads `.env.local` automatically
+for live requests; environment variables already set in the shell take precedence. Do not commit a
+token or paste it into a command line. The script reads `BIWENGER_TOKEN`, `BIWENGER_LEAGUE_ID`,
+and `BIWENGER_USER_ID`; it discovers the API version through `/account`, with optional
+`BIWENGER_API_VERSION_FALLBACK` as in the app client.
 
 ```bash
 node scripts/personal/biwenger-bid-probe.mjs --player 39771 --amount 1360000

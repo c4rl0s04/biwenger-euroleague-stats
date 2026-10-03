@@ -2,7 +2,9 @@
 
 /** Personal Biwenger market probe. No application routes or database access. */
 import { readFile } from 'node:fs/promises';
-import { pathToFileURL } from 'node:url';
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const BASE_URL = 'https://biwenger.as.com/api/v2';
 
@@ -118,6 +120,10 @@ async function request(path, { method = 'GET', body, token, leagueId, userId, ve
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
+  if (!options.fixture) {
+    const localEnvPath = resolve(dirname(fileURLToPath(import.meta.url)), '../../.env.local');
+    if (existsSync(localEnvPath)) process.loadEnvFile(localEnvPath);
+  }
   const credentials = {
     token: process.env.BIWENGER_TOKEN,
     leagueId: process.env.BIWENGER_LEAGUE_ID,
