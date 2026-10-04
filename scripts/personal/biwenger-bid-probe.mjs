@@ -6,8 +6,25 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import {
+  readRules,
+  writeRules,
+  ruleKey,
+  decideRule,
+  withLock,
+  validateRule,
+} from './bid-rules.mjs';
 
 const BASE_URL = 'https://biwenger.as.com/api/v2';
+const RULES_PATH = join(
+  homedir(),
+  'Library',
+  'Application Support',
+  'biwenger-bid-probe',
+  'rules.json'
+);
 
 function positiveInteger(value, label) {
   const number = Number(value);
@@ -21,11 +38,21 @@ function parseArgs(args) {
   const options = {};
   for (let index = 0; index < args.length; index++) {
     const argument = args[index];
-    if (!['--fixture', '--player', '--amount', '--submit'].includes(argument)) {
+    if (
+      ![
+        '--fixture',
+        '--player',
+        '--amount',
+        '--submit',
+        '--run-due',
+        '--list-rules',
+        '--remove-rule',
+      ].includes(argument)
+    ) {
       throw new Error(`Unknown argument: ${argument}`);
     }
-    if (argument === '--submit') {
-      options.submit = true;
+    if (['--submit', '--run-due', '--list-rules'].includes(argument)) {
+      options[argument.slice(2)] = true;
     } else {
       if (!args[index + 1] || args[index + 1].startsWith('--')) {
         throw new Error(`Missing value for ${argument}`);
@@ -41,6 +68,7 @@ function parseArgs(args) {
   if (options.submit && (options.fixture || !options.player || !options.amount)) {
     throw new Error('--submit requires a live market, --player and --amount');
   }
+  if (options.fixture && options['run-due']) throw new Error('--run-due requires a live market');
   return options;
 }
 
@@ -67,6 +95,7 @@ export function inspectMarket(response, playerId, userId) {
     listing,
     ownOffers,
     maximumBid: status?.maximumBid,
+    balance: status?.balance,
   };
 }
 
@@ -117,10 +146,21 @@ export function buildMarketChoices(marketResponse, catalogueResponse, userId) {
       price: sale.price,
       until: sale.until,
       sellerId: sale.user?.id ?? null,
+      sellerName: sale.user?.name ?? (sale.user?.id ? `Mánager ${sale.user.id}` : 'Mercado libre'),
       isOwnListing: String(sale.user?.id) === String(userId),
       hasOwnOffer: waitingPlayerIds.has(sale.player.id),
     }))
     .sort((a, b) => a.name.localeCompare(b.name, 'es') || a.playerId - b.playerId);
+}
+
+export function groupMarketChoices(choices) {
+  const groups = new Map();
+  for (const choice of choices) {
+    const key = choice.sellerId === null ? 'free' : String(choice.sellerId);
+    if (!groups.has(key)) groups.set(key, { name: choice.sellerName, choices: [] });
+    groups.get(key).choices.push(choice);
+  }
+  return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'es'));
 }
 
 export function parseMarketSelection(input, count) {
@@ -217,6 +257,112 @@ async function sendOffer(credentials, version, body) {
   console.log(`Oferta enviada. ID de Biwenger: ${result.data?.id ?? 'no devuelto'}`);
 }
 
+async function getBidCount(credentials, version, listing) {
+  const result = await request('/market/bids', {
+    ...credentials,
+    version,
+    method: 'POST',
+    body: {
+      player: listing.player.id,
+      ...(listing.user?.id ? { user: listing.user.id } : {}),
+    },
+  });
+  if (result.status !== 200 || !Number.isSafeInteger(result.data) || result.data < 0) {
+    throw new Error('Biwenger did not return a valid bid count');
+  }
+  return result.data;
+}
+
+function displayChoices(choices) {
+  console.log('\n╭─ MERCADO · PUJAS PROGRAMADAS ─────────────────────╮');
+  let number = 1;
+  for (const group of groupMarketChoices(choices)) {
+    console.log(`│\n│ ${group.name.toUpperCase()}`);
+    for (const choice of group.choices) {
+      const marker = choice.isOwnListing ? '  [TUYO]' : choice.hasOwnOffer ? '  [PUJA HECHA]' : '';
+      console.log(
+        `│ ${String(number++).padStart(2)}  ${choice.name}  ·  ${euros(choice.price)}${marker}`
+      );
+    }
+  }
+  console.log('╰─────────────────────────────────────────────────────╯');
+  return groupMarketChoices(choices).flatMap((group) => group.choices);
+}
+
+async function promptAmount(terminal, label, minimum, maximum) {
+  for (;;) {
+    const input = (await terminal.question(`${label} (q para salir): `)).trim();
+    if (/^q$/i.test(input)) return null;
+    const amount = parseBidAmount(input);
+    if (amount !== null && amount >= minimum && amount <= maximum) return amount;
+    console.log(`Introduce euros sin separadores entre ${euros(minimum)} y ${euros(maximum)}.`);
+  }
+}
+
+async function runDue(credentials, version) {
+  const acquired = await withLock(RULES_PATH, async () => {
+    const rules = await readRules(RULES_PATH);
+    if (!rules.some((rule) => !rule.result)) return;
+    let marketResponse;
+    try {
+      marketResponse = await request('/market', { ...credentials, version });
+    } catch (error) {
+      console.error(error.message);
+      return;
+    }
+    for (const rule of rules.filter((item) => !item.result)) {
+      const now = Math.floor(Date.now() / 1000);
+      let market = inspectMarket(marketResponse, rule.playerId, credentials.userId);
+      let decision = decideRule(rule, market, now);
+      if (decision.action === 'early') continue;
+      if (decision.action === 'count-needed') {
+        try {
+          const bidCount = await getBidCount(credentials, version, market.listing);
+          // A bid may have been entered while the bid-count request was in flight.
+          const fresh = await request('/market', { ...credentials, version });
+          market = inspectMarket(fresh, rule.playerId, credentials.userId);
+          decision = decideRule(rule, market, Math.floor(Date.now() / 1000), bidCount);
+        } catch (error) {
+          console.error(`${rule.playerName}: ${error.message}`);
+          continue;
+        }
+      }
+      if (decision.action === 'submit') {
+        // Claim the rule on disk before POST. A timeout stays uncertain and is never retried.
+        rule.result = 'attempted';
+        rule.attemptedAt = new Date().toISOString();
+        rule.amount = decision.amount;
+        rule.observedBids = decision.bidCount;
+        await writeRules(RULES_PATH, rules);
+        try {
+          checkSubmission(
+            market,
+            rule.playerId,
+            decision.amount,
+            Date.now() / 1000,
+            credentials.userId
+          );
+          await sendOffer(
+            credentials,
+            version,
+            buildPurchaseOffer(rule.playerId, decision.amount, rule.sellerId)
+          );
+          rule.result = 'submitted';
+        } catch (error) {
+          rule.result = 'uncertain';
+          rule.reason = error.message;
+          console.error(`${rule.playerName}: ${error.message}`);
+        }
+      } else {
+        rule.result = decision.action;
+        rule.reason = decision.reason;
+      }
+      await writeRules(RULES_PATH, rules);
+    }
+  });
+  if (!acquired) console.log('Otra ejecución ya está procesando las reglas.');
+}
+
 async function runInteractive(response, credentials, version) {
   if (!process.stdin.isTTY) {
     throw new Error('El modo interactivo necesita una terminal; usa --player y --amount sin ella');
@@ -230,94 +376,108 @@ async function runInteractive(response, credentials, version) {
     console.log('No hay jugadores disponibles en el mercado.');
     return;
   }
-  console.log('\nJugadores en el mercado:');
-  for (const [index, choice] of choices.entries()) {
-    const owned = choice.isOwnListing
-      ? ' · tu jugador'
-      : choice.hasOwnOffer
-        ? ' · ya tienes una oferta pendiente'
-        : '';
-    console.log(
-      `${String(index + 1).padStart(2)}. ${choice.name} [${choice.playerId}] · ${euros(choice.price)}${owned}`
-    );
-  }
-
   const terminal = createInterface({ input: process.stdin, output: process.stdout });
   try {
+    let visible = displayChoices(choices);
     let selectedIndex;
     while (selectedIndex === undefined) {
-      selectedIndex = parseMarketSelection(
-        await terminal.question('\nElige un número (q para salir): '),
-        choices.length
-      );
+      const answer = await terminal.question('\nNúmero, /texto para filtrar, o q para salir: ');
+      if (answer.trim().startsWith('/')) {
+        const query = answer.trim().slice(1).toLocaleLowerCase('es');
+        const filtered = choices.filter((choice) =>
+          `${choice.name} ${choice.sellerName}`.toLocaleLowerCase('es').includes(query)
+        );
+        visible = displayChoices(filtered);
+        if (!visible.length)
+          console.log('No hay coincidencias. Usa / para volver a mostrar todos.');
+        continue;
+      }
+      selectedIndex = parseMarketSelection(answer, visible.length);
       if (selectedIndex === undefined) console.log('Número no válido.');
     }
     if (selectedIndex === null) return;
-    const selected = choices[selectedIndex];
-    console.log(
-      `\n${selected.name} · precio: ${euros(selected.price)} · cierre: ${localDeadline(selected.until)}`
-    );
+    const selected = visible[selectedIndex];
+    const market = inspectMarket(response, selected.playerId, credentials.userId);
+    console.log(`\n╭─ ${selected.name.toUpperCase()} ─────────────────────`);
+    console.log(`│ Vendedor       ${selected.sellerName}`);
+    console.log(`│ Precio         ${euros(selected.price)}`);
+    console.log(`│ Cierre         ${localDeadline(selected.until)}`);
+    console.log(`│ Tu saldo       ${euros(market.balance)}`);
+    console.log(`│ Puja máxima    ${euros(market.maximumBid)}`);
+    if (market.ownOffers.length) {
+      console.log(
+        `│ Tu puja        ${market.ownOffers.map((offer) => euros(offer.amount)).join(', ')}`
+      );
+    }
+    console.log('╰─────────────────────────────────────────────────────');
     if (selected.isOwnListing) {
       console.log('Este jugador es tuyo. No puedes pujar por él.');
       return;
     }
-    if (selected.hasOwnOffer) {
-      console.log('Ya tienes una oferta pendiente por este jugador. No se enviará otra.');
+    if (market.ownOffers.length)
+      console.log('Tu puja pendiente prevalecerá; esta regla no enviará otra mientras exista.');
+    if (market.ownOffers.length) {
+      console.log('No se consulta el contador porque ya tienes una puja pendiente.');
+    } else {
+      const bidCount = await getBidCount(credentials, version, market.listing);
+      console.log(`Pujas actuales: ${bidCount}. Biwenger no muestra aquí sus importes.`);
+    }
+    if (market.maximumBid < selected.price) {
+      console.log('Tu puja máxima actual es inferior al precio de venta.');
       return;
     }
-
-    let amount;
-    while (amount === undefined) {
-      const answer = await terminal.question(
-        '¿Cuánto quieres pujar? Introduce euros sin separadores (q para salir): '
-      );
-      if (/^q$/i.test(answer.trim())) return;
-      const parsed = parseBidAmount(answer);
-      if (parsed === null) {
-        console.log('Introduce un importe entero positivo, por ejemplo 1360000.');
-      } else {
-        try {
-          checkSubmission(
-            inspectMarket(response, selected.playerId, credentials.userId),
-            selected.playerId,
-            parsed,
-            Date.now() / 1000,
-            credentials.userId
-          );
-          amount = parsed;
-        } catch (error) {
-          console.log(error.message);
-          if (/already has|closes within/.test(error.message)) return;
-        }
-      }
-    }
-
+    const noOtherBids = await promptAmount(
+      terminal,
+      'Importe si no hay otras pujas',
+      selected.price,
+      market.maximumBid
+    );
+    if (noOtherBids === null) return;
+    const withOtherBids = await promptAmount(
+      terminal,
+      'Importe si hay una o más pujas',
+      selected.price,
+      market.maximumBid
+    );
+    if (withOtherBids === null) return;
+    const minutesInput = (
+      await terminal.question('Minutos antes del cierre [5, entre 3 y 60]: ')
+    ).trim();
+    const minutesBefore = minutesInput === '' ? 5 : Number(minutesInput);
+    const rule = validateRule({
+      playerId: selected.playerId,
+      playerName: selected.name,
+      sellerId: selected.sellerId,
+      sellerName: selected.sellerName,
+      listingPrice: selected.price,
+      until: selected.until,
+      noOtherBids,
+      withOtherBids,
+      minutesBefore,
+    });
     console.log(
-      `\nResumen: ${selected.name} · puja ${euros(amount)} · cierre ${localDeadline(selected.until)}`
+      `\n${selected.name}: ${euros(noOtherBids)} sin otras pujas / ${euros(withOtherBids)} con otras pujas.`
     );
-    const confirmation = await terminal.question('Para enviar la puja escribe SI: ');
-    if (confirmation.trim() !== 'SI') {
-      console.log('Puja cancelada.');
-      return;
-    }
-
-    // Refresh the market after confirmation to avoid acting on a stale listing or an offer
-    // created in another tab while this prompt was open.
-    const freshResponse = await request('/market', { ...credentials, version });
-    const freshMarket = inspectMarket(freshResponse, selected.playerId, credentials.userId);
-    checkSubmission(freshMarket, selected.playerId, amount, Date.now() / 1000, credentials.userId);
-    if (
-      freshMarket.listing.price !== selected.price ||
-      freshMarket.listing.until !== selected.until ||
-      (freshMarket.listing.user?.id ?? null) !== selected.sellerId
-    ) {
-      throw new Error('El anuncio cambió mientras preparabas la puja. Repite la selección.');
-    }
-    await sendOffer(
-      credentials,
-      version,
-      buildPurchaseOffer(selected.playerId, amount, selected.sellerId)
+    console.log(
+      `Ejecución desde ${localDeadline(selected.until - minutesBefore * 60)}; cierre ${localDeadline(selected.until)}.`
     );
+    const confirmation = await terminal.question('Para guardar la regla escribe SI: ');
+    if (confirmation.trim() !== 'SI') return;
+    const acquired = await withLock(RULES_PATH, async () => {
+      const rules = await readRules(RULES_PATH);
+      const previous = rules.findIndex((item) => ruleKey(item) === ruleKey(rule));
+      if (previous >= 0) {
+        if (['attempted', 'uncertain', 'submitted'].includes(rules[previous].result)) {
+          throw new Error(
+            'Esta regla ya intentó enviar una puja; comprueba Biwenger antes de cambiarla.'
+          );
+        }
+        rules[previous] = rule;
+      } else rules.push(rule);
+      await writeRules(RULES_PATH, rules);
+    });
+    if (!acquired) throw new Error('El programador está procesando reglas; vuelve a intentarlo.');
+    console.log(`Regla guardada. El programador ejecutará --run-due cada minuto.`);
   } finally {
     terminal.close();
   }
@@ -325,6 +485,28 @@ async function runInteractive(response, credentials, version) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
+  if (options['list-rules'] || options['remove-rule']) {
+    const rules = await readRules(RULES_PATH);
+    if (options['remove-rule']) {
+      const acquired = await withLock(RULES_PATH, async () => {
+        const current = await readRules(RULES_PATH);
+        const remaining = current.filter(
+          (rule) => String(rule.playerId) !== options['remove-rule']
+        );
+        if (remaining.length === current.length) throw new Error('No rule for that player');
+        await writeRules(RULES_PATH, remaining);
+      });
+      if (!acquired) throw new Error('El programador está procesando reglas; vuelve a intentarlo.');
+      console.log(`Regla eliminada para el jugador ${options['remove-rule']}.`);
+    } else {
+      for (const rule of rules)
+        console.log(
+          `${rule.playerId} ${rule.playerName} · ${localDeadline(rule.until)} · ${rule.result ?? 'pendiente'}`
+        );
+      if (!rules.length) console.log('No hay reglas guardadas.');
+    }
+    return;
+  }
   if (!options.fixture) {
     const localEnvPath = resolve(dirname(fileURLToPath(import.meta.url)), '../../.env.local');
     if (existsSync(localEnvPath)) process.loadEnvFile(localEnvPath);
@@ -346,6 +528,10 @@ async function main() {
     }
     const account = await request('/account', credentials);
     version = resolveApiVersion(account, process.env.BIWENGER_API_VERSION_FALLBACK);
+    if (options['run-due']) {
+      await runDue(credentials, version);
+      return;
+    }
     response = await request('/market', { ...credentials, version });
   }
 

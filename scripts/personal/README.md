@@ -1,46 +1,35 @@
-# Personal Biwenger bid probe
+# Personal Biwenger bids
 
-This standalone Node script inspects the current `/api/v2/market` response and prepares the
-`POST /api/v2/offers` payload observed in Biwenger's browser request. It is not wired into the
-BiwengerStats app or a scheduler. It does not expose a count of competing bids because the
-provided `/market` response contains no such field.
-
-Run it with no arguments in a terminal for the interactive flow:
+Run the interactive planner in a terminal:
 
 ```bash
 node scripts/personal/biwenger-bid-probe.mjs
 ```
 
-It fetches the market and the EuroLeague catalogue, lists players by name and price, asks for a
-selection and an integer bid amount, then displays a summary. It sends `POST /offers` only if you
-type `SI` at the final prompt. It refreshes the market and checks the listing again before sending.
-Your own listings and players with an outgoing waiting offer cannot be bid on through this flow.
-For another manager's player the offer's `to` field is that manager's ID; for a free player it is
-`null`.
+It groups the live market by seller. Enter a number to select a player or `/text` to filter by player or seller. The detail view shows your balance, maximum bid, listing price, deadline, current bid count, and any outgoing bid already waiting. Enter two integer euro amounts: one for zero bids and one for at least one bid. The default execution time is five minutes before closing. Type `SI` to save the rule; this does not immediately bid.
 
-Use the attached JSON export without network access:
+Install the one minute macOS scheduler once:
 
 ```bash
-node scripts/personal/biwenger-bid-probe.mjs --fixture '/path/to/market-response.json' --player 39771 --amount 1360000
+node scripts/personal/install-bid-scheduler.mjs
 ```
 
-For a current, read-only request, provide your own account credentials through environment
-variables or a Git-ignored `.env.local` in this worktree. The script loads `.env.local` automatically
-for live requests; environment variables already set in the shell take precedence. Do not commit a
-token or paste it into a command line. The script reads `BIWENGER_TOKEN`, `BIWENGER_LEAGUE_ID`,
-and `BIWENGER_USER_ID`; it discovers the API version through `/account`, with optional
-`BIWENGER_API_VERSION_FALLBACK` as in the app client.
+The LaunchAgent runs `--run-due` once a minute while your Mac is awake and your user session is running. At the chosen time, the script refreshes `/market`, asks `/market/bids` for the count, refreshes `/market` again, and posts the selected amount only if the exact same listing is present and you have no waiting outgoing offer. Your existing bid always prevails. The script stops at two minutes before closing. Sleep, shutdown, expired credentials, or network failure can mean no bid is sent.
+
+Rules are stored privately in `~/Library/Application Support/biwenger-bid-probe/rules.json`. Before POST, a rule is marked `attempted`, so a timeout or crash cannot trigger an automatic duplicate. Inspect Biwenger if a rule shows `uncertain`. List or remove rules with:
+
+```bash
+node scripts/personal/biwenger-bid-probe.mjs --list-rules
+node scripts/personal/biwenger-bid-probe.mjs --remove-rule 39771
+```
+
+The script loads credentials from environment variables or a Git ignored `.env.local` in this worktree: `BIWENGER_TOKEN`, `BIWENGER_LEAGUE_ID`, and `BIWENGER_USER_ID`. It reads the API version from `/account`. Never commit or paste the token into a command. `/market/bids` returns a count, not the other managers' amounts. This league's Premium configuration makes viewing the count free; verify that before using the script in another league.
+
+The earlier direct inspection and submission interface is still available:
 
 ```bash
 node scripts/personal/biwenger-bid-probe.mjs --player 39771 --amount 1360000
-```
-
-The argument-based command prints the listing, deadline, your waiting offers and the proposed payload. It does not
-send a bid. To submit once against a fresh `/market` read, add `--submit`. The script checks that
-the player is listed, your account has no waiting offer for them, the listing has more than two
-minutes left, and the amount falls between the listing price and your account's `maximumBid`.
-It does not retry POST requests. If a POST times out, check Biwenger before running it again.
-
-```bash
 node scripts/personal/biwenger-bid-probe.mjs --player 39771 --amount 1360000 --submit
 ```
+
+`--submit` sends immediately. The argument based command without it only previews. A fixture can be inspected without network access using `--fixture /path/to/market-response.json`.
