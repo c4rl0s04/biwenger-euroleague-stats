@@ -99,7 +99,7 @@ export default function PlayerIdentityCard({ player }) {
               />
             </div>
           ) : (
-            <div className="w-full aspect-[3/4] max-h-[360px] md:max-h-[460px] flex items-end justify-center bg-secondary/5 rounded-t-xl pb-8 z-20">
+            <div className="w-full aspect-[3/4] max-h-[360px] md:max-h-[460px] flex items-center justify-center bg-secondary/5 rounded-t-xl z-20">
               <User size={120} className="text-muted-foreground/20" />
             </div>
           )}
