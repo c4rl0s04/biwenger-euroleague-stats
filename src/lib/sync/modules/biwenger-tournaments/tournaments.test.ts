@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { computeTournamentStatus, syncBiwengerTournaments } from './index';
+import { run } from './index';
+import { computeTournamentStatus } from './prepare';
 
 describe('Biwenger Tournaments Service', () => {
   describe('computeTournamentStatus', () => {
@@ -42,7 +43,7 @@ describe('Biwenger Tournaments Service', () => {
     });
   });
 
-  describe('syncBiwengerTournaments orchestration', () => {
+  describe('tournament sync orchestration', () => {
     it('throws when seasonId is missing', async () => {
       const manager: any = {
         context: { db: {} },
@@ -50,7 +51,7 @@ describe('Biwenger Tournaments Service', () => {
         countCommitted: vi.fn(),
         log: vi.fn(),
       };
-      await expect(syncBiwengerTournaments(manager)).rejects.toThrow(
+      await expect(run(manager)).rejects.toThrow(
         'Canonical sync season was not resolved before tournament ingestion.'
       );
     });
@@ -70,7 +71,7 @@ describe('Biwenger Tournaments Service', () => {
         data: { fixtures: [{ id: 10 }] }, // no tournament metadata
       });
 
-      const result = await syncBiwengerTournaments(manager, {
+      const result = await run(manager, {
         fetchRoundsLeague: mockFetchRoundsLeague,
       });
 
@@ -155,7 +156,7 @@ describe('Biwenger Tournaments Service', () => {
         },
       });
 
-      const result = await syncBiwengerTournaments(manager, {
+      const result = await run(manager, {
         fetchRoundsLeague: mockFetchRoundsLeague,
         fetchTournament: mockFetchTournament,
         prepareMutations: () => mockMutations,

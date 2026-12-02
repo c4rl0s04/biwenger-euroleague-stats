@@ -19,20 +19,20 @@ export interface UpsertMatchParams {
   away_id: number;
   date: string | null; // timestamp or string date
   status: string;
-  home_score: number | null;
-  away_score: number | null;
-  home_score_regtime: number | null;
-  away_score_regtime: number | null;
-  home_q1: number | null;
-  away_q1: number | null;
-  home_q2: number | null;
-  away_q2: number | null;
-  home_q3: number | null;
-  away_q3: number | null;
-  home_q4: number | null;
-  away_q4: number | null;
-  home_ot: number | null;
-  away_ot: number | null;
+  home_score?: number | null;
+  away_score?: number | null;
+  home_score_regtime?: number | null;
+  away_score_regtime?: number | null;
+  home_q1?: number | null;
+  away_q1?: number | null;
+  home_q2?: number | null;
+  away_q2?: number | null;
+  home_q3?: number | null;
+  away_q3?: number | null;
+  home_q4?: number | null;
+  away_q4?: number | null;
+  home_ot?: number | null;
+  away_ot?: number | null;
   official_game_code?: number | null;
   arena_code?: string | null;
   arena_name?: string | null;
@@ -133,20 +133,20 @@ export function prepareMatchMutations(
         params.away_id,
         params.date,
         params.status,
-        params.home_score,
-        params.away_score,
-        params.home_score_regtime,
-        params.away_score_regtime,
-        params.home_q1,
-        params.away_q1,
-        params.home_q2,
-        params.away_q2,
-        params.home_q3,
-        params.away_q3,
-        params.home_q4,
-        params.away_q4,
-        params.home_ot,
-        params.away_ot,
+        params.home_score ?? null,
+        params.away_score ?? null,
+        params.home_score_regtime ?? null,
+        params.away_score_regtime ?? null,
+        params.home_q1 ?? null,
+        params.away_q1 ?? null,
+        params.home_q2 ?? null,
+        params.away_q2 ?? null,
+        params.home_q3 ?? null,
+        params.away_q3 ?? null,
+        params.home_q4 ?? null,
+        params.away_q4 ?? null,
+        params.home_ot ?? null,
+        params.away_ot ?? null,
         params.official_game_code ?? null,
         params.arena_code ?? null,
         params.arena_name ?? null,

@@ -348,10 +348,6 @@ export function prepareOfficialGameMutations(db: DbClient, seasonId: string) {
     }
   };
 
-  const materializeRoundStats = async (_roundId: number) => {
-    // Round stats are now populated directly during persistGameData
-  };
-
   const getSyncCandidates = async (forceGame?: number) =>
     (
       await db.query(
@@ -428,7 +424,6 @@ export function prepareOfficialGameMutations(db: DbClient, seasonId: string) {
   return {
     updateGame,
     persistGameData,
-    materializeRoundStats,
     getSyncCandidates,
     getGameByMatchId,
     hasUnpersistedMappedPlayers,

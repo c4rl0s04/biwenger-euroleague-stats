@@ -111,7 +111,6 @@ export async function runGame(
   );
   if (outcome === 'conflict') return { status: 'conflict' as const, finalized, checksum };
   manager.countCommitted('games');
-  await gameMutations.materializeRoundStats(roundId);
 
   manager.log(
     `Game ${gameCode}: ${boxscore.length} boxscore rows, ${playByPlay?.length ?? 'unavailable'} plays, ${shots?.length ?? 'unavailable'} shots, ${mapping.issues.length} pending mappings`

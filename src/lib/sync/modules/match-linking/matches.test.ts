@@ -1,11 +1,6 @@
 import { parseBiwengerRoundGames } from '@/features/provider/server';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  closestOfficialGame,
-  roundNumber,
-  syncBiwengerMatches,
-  type OfficialMatchRow,
-} from './service';
+import { closestOfficialGame, roundNumber, syncBiwengerMatches } from './service';
 
 describe('Biwenger Matches Service', () => {
   describe('roundNumber helper', () => {
@@ -27,79 +22,39 @@ describe('Biwenger Matches Service', () => {
     });
 
     it('prioritizes candidate with matching round number', () => {
-      const candidateRound1: OfficialMatchRow = {
-        game_code: 10,
-        round_number: 1,
-        scheduled_at: new Date('2025-10-01T18:00:00Z'),
-        status: 'finished',
-        home_team_code: 'MAD',
-        away_team_code: 'BAR',
-        home_score: 80,
-        away_score: 75,
-        home_score_regtime: null,
-        away_score_regtime: null,
-        home_q1: null,
-        away_q1: null,
-        home_q2: null,
-        away_q2: null,
-        home_q3: null,
-        away_q3: null,
-        home_q4: null,
-        away_q4: null,
-        home_ot: null,
-        away_ot: null,
-        arena_code: null,
-        arena_name: null,
-        arena_capacity: null,
+      const candidateRound1 = {
+        gameCode: 10,
+        roundNumber: 1,
+        scheduledAt: new Date('2025-10-01T18:00:00Z'),
       };
 
-      const candidateRound2: OfficialMatchRow = {
+      const candidateRound2 = {
         ...candidateRound1,
-        game_code: 20,
-        round_number: 2,
+        gameCode: 20,
+        roundNumber: 2,
       };
 
       const result = closestOfficialGame([candidateRound2, candidateRound1], 1, null);
-      expect(result?.game_code).toBe(10);
+      expect(result?.gameCode).toBe(10);
     });
 
     it('ranks by scheduled timestamp closeness if round numbers match or are null', () => {
-      const candidateA: OfficialMatchRow = {
-        game_code: 1,
-        round_number: 5,
-        scheduled_at: new Date('2025-10-05T18:00:00Z'),
-        status: 'finished',
-        home_team_code: 'MAD',
-        away_team_code: 'BAR',
-        home_score: 80,
-        away_score: 75,
-        home_score_regtime: null,
-        away_score_regtime: null,
-        home_q1: null,
-        away_q1: null,
-        home_q2: null,
-        away_q2: null,
-        home_q3: null,
-        away_q3: null,
-        home_q4: null,
-        away_q4: null,
-        home_ot: null,
-        away_ot: null,
-        arena_code: null,
-        arena_name: null,
-        arena_capacity: null,
+      const candidateA = {
+        gameCode: 1,
+        roundNumber: 5,
+        scheduledAt: new Date('2025-10-05T18:00:00Z'),
       };
 
-      const candidateB: OfficialMatchRow = {
+      const candidateB = {
         ...candidateA,
-        game_code: 2,
-        scheduled_at: new Date('2025-10-10T18:00:00Z'),
+        gameCode: 2,
+        scheduledAt: new Date('2025-10-10T18:00:00Z'),
       };
 
       // Biwenger date in unix epoch seconds close to candidate B: 2025-10-10T17:50:00Z
       const biwengerDateSec = new Date('2025-10-10T17:50:00Z').getTime() / 1000;
       const result = closestOfficialGame([candidateA, candidateB], 5, biwengerDateSec);
-      expect(result?.game_code).toBe(2);
+      expect(result?.gameCode).toBe(2);
     });
   });
 
@@ -167,7 +122,7 @@ describe('Biwenger Matches Service', () => {
       const result = await syncBiwengerMatches(
         manager,
         { id: 1, name: 'Jornada 1' },
-        {},
+
         {
           fetchRoundGames: mockFetchRoundGames,
           getOfficialTeamMappings: mockGetOfficialTeamMappings,
@@ -191,7 +146,7 @@ describe('Biwenger Matches Service', () => {
       expect(result.games).toBe(1);
     });
 
-    it('throws error when a Biwenger game cannot be linked to an official game', async () => {
+    it('reports a pending link when the official game is missing', async () => {
       const mockMutations: any = {
         upsertMatch: vi.fn(),
       };
@@ -231,7 +186,7 @@ describe('Biwenger Matches Service', () => {
         syncBiwengerMatches(
           manager,
           { id: 1, name: 'Jornada 1' },
-          {},
+
           {
             fetchRoundGames: mockFetchRoundGames,
             getOfficialTeamMappings: mockGetOfficialTeamMappings,
@@ -278,7 +233,7 @@ describe('Biwenger Matches Service', () => {
         syncBiwengerMatches(
           manager,
           { id: 1, name: 'Jornada 1' },
-          {},
+
           {
             fetchRoundGames: mockFetchRoundGames,
             getOfficialTeamMappings: mockGetOfficialTeamMappings,

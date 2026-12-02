@@ -1,60 +1,22 @@
 import { readBiwengerRoundGames } from '@/features/provider/server';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { run as syncMatches } from '../modules/match-linking/service';
-
-// Mock biwenger-client
-vi.mock('../../api/biwenger-client.js', () => ({
-  biwengerFetch: vi.fn(),
-  fetchAllPlayers: vi.fn(),
-  fetchPlayerDetails: vi.fn(),
-}));
+import { syncBiwengerMatches as syncMatches } from '../modules/match-linking/service';
 
 vi.mock('@/features/provider/server', () => ({ readBiwengerRoundGames: vi.fn() }));
 
 describe('syncMatches', () => {
   let db;
-  let prepareMock;
-  let runMock;
-  let transactionMock;
 
   beforeEach(() => {
     vi.clearAllMocks();
 
     db = {
-      query: vi.fn(async (sql, params) => {
+      query: vi.fn(async (sql) => {
         if (sql.includes('official_team_mappings')) {
           return {
             rows: [
               { team_id: 10, provider_team_code: 'MAD' },
               { team_id: 20, provider_team_code: 'BAR' },
-            ],
-          };
-        }
-        if (sql.includes('FROM official_games')) {
-          return {
-            rows: [
-              {
-                game_code: 1,
-                round_number: 1,
-                scheduled_at: new Date('2026-09-30T18:30:00Z'),
-                status: 'scheduled',
-                home_team_code: 'MAD',
-                away_team_code: 'BAR',
-                home_score: null,
-                away_score: null,
-                home_score_regtime: null,
-                away_score_regtime: null,
-                home_q1: null,
-                away_q1: null,
-                home_q2: null,
-                away_q2: null,
-                home_q3: null,
-                away_q3: null,
-                home_q4: null,
-                away_q4: null,
-                home_ot: null,
-                away_ot: null,
-              },
             ],
           };
         }
@@ -112,14 +74,13 @@ describe('syncMatches', () => {
     // Verify fetchRoundGames was called
     expect(readBiwengerRoundGames).toHaveBeenCalledWith(4746);
 
-    // Sporting fields come from official_games, not the Biwenger score/date.
+    // The linked schedule supplies the date and leaves sporting scores empty.
     expect(db.query).toHaveBeenCalledWith(
       expect.stringContaining('INSERT INTO matches'),
       expect.arrayContaining(['2026-27', 4746, 'Jornada 1', 10, 20, 'scheduled'])
     );
     const insert = db.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO matches'));
-    expect(insert[1]).not.toContain(85);
-    expect(insert[1]).not.toContain(80);
+    expect(insert[1].slice(7, 21)).toEqual(Array(14).fill(null));
   });
 
   it('fails fast when Biwenger cannot return the round games', async () => {

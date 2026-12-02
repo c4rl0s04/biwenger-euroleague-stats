@@ -1,5 +1,5 @@
-import * as syncMatches from './service';
-import { SyncManager } from '../../manager';
+import { syncBiwengerMatches } from './service';
+import type { SyncManager } from '../../manager';
 import { getRoundScheduleState } from '../../repositories/sync-queries';
 import { relevantRounds } from '../../rounds';
 
@@ -40,7 +40,7 @@ export async function run(manager: SyncManager) {
 
     manager.log(`Linking ${roundToSync.name}`);
 
-    const result = await syncMatches.run(manager, roundToSync, snapshot.players);
+    const result = await syncBiwengerMatches(manager, roundToSync);
     linkedMatches += result.synced;
     unresolved += result.unresolved;
     processedRounds++;

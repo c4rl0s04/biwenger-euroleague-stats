@@ -61,7 +61,6 @@ describe('Euroleague runGame service', () => {
 
     const mockGameMutations: any = {
       persistGameData: vi.fn(async () => ({})),
-      materializeRoundStats: vi.fn(async () => ({})),
       hasUnpersistedMappedPlayers: vi.fn(async () => false),
     };
 
@@ -85,7 +84,6 @@ describe('Euroleague runGame service', () => {
     expect(result.status).toBe('updated');
     expect(result.finalized).toBe(true);
     expect(mockGameMutations.persistGameData).toHaveBeenCalledTimes(1);
-    expect(mockGameMutations.materializeRoundStats).toHaveBeenCalledWith(10);
   });
 
   it('keeps finished games eligible for another sync when a feed is unavailable', async () => {

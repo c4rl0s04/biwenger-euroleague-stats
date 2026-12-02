@@ -1,39 +1,14 @@
 import { readBiwengerRoundGames, type BiwengerRoundGame } from '@/features/provider/server';
 import { euroleagueSeasonYear } from '../../../api/euroleague/normalization';
 import type { OfficialScheduleGame } from '../../../api/euroleague/types';
-import { CONFIG } from '../../../config';
 import { prepareMatchMutations, type MatchMutations } from '../../../db/mutations/matches';
+import type { SyncExecutionContext } from '../../context';
 import type { SyncManager } from '../../manager';
+import type { BiwengerRound } from '../../rounds';
 import {
   getOfficialTeamMappings as defaultGetOfficialTeamMappings,
   type OfficialTeamMappingRecord,
 } from '../../repositories/sync-queries';
-
-export interface OfficialMatchRow {
-  game_code: number;
-  round_number: number | null;
-  scheduled_at: Date | null;
-  status: string;
-  home_team_code: string;
-  away_team_code: string;
-  home_score: number | null;
-  away_score: number | null;
-  home_score_regtime: number | null;
-  away_score_regtime: number | null;
-  home_q1: number | null;
-  away_q1: number | null;
-  home_q2: number | null;
-  away_q2: number | null;
-  home_q3: number | null;
-  away_q3: number | null;
-  home_q4: number | null;
-  away_q4: number | null;
-  home_ot: number | null;
-  away_ot: number | null;
-  arena_code: string | null;
-  arena_name: string | null;
-  arena_capacity: number | null;
-}
 
 export interface MatchesDependencies {
   fetchRoundGames?: typeof readBiwengerRoundGames;
@@ -47,19 +22,17 @@ export function roundNumber(name: string): number | null {
   return match ? Number(match[1]) : null;
 }
 
-export function closestOfficialGame(
-  candidates: OfficialMatchRow[],
-  expectedRound: number | null,
-  biwengerDate: number | null
-): OfficialMatchRow | null {
+export function closestOfficialGame<
+  T extends Pick<OfficialScheduleGame, 'roundNumber' | 'scheduledAt'>,
+>(candidates: T[], expectedRound: number | null, biwengerDate: number | null): T | null {
   if (candidates.length === 0) return null;
   const ranked = candidates
     .map((game) => ({
       game,
-      roundPenalty: expectedRound != null && game.round_number !== expectedRound ? 1 : 0,
+      roundPenalty: expectedRound != null && game.roundNumber !== expectedRound ? 1 : 0,
       distance:
-        biwengerDate && game.scheduled_at
-          ? Math.abs(new Date(game.scheduled_at).getTime() - biwengerDate * 1000)
+        biwengerDate && game.scheduledAt
+          ? Math.abs(new Date(game.scheduledAt).getTime() - biwengerDate * 1000)
           : Number.MAX_SAFE_INTEGER,
     }))
     .sort(
@@ -71,14 +44,31 @@ export function closestOfficialGame(
   return best.game;
 }
 
+async function retrieveSchedule(
+  context: SyncExecutionContext,
+  seasonId: string,
+  fetchSchedule?: MatchesDependencies['getSchedule']
+) {
+  if (context.officialSchedule?.length) return context.officialSchedule;
+
+  const provider = context.euroleague;
+  const getSchedule = fetchSchedule ?? provider?.getSchedule?.bind(provider);
+  if (!getSchedule) return [];
+
+  const seasonCode = context.season?.euroleagueCode;
+  if (!seasonCode) throw new Error(`Season ${seasonId} has no official EuroLeague code binding.`);
+  const schedule = await getSchedule(euroleagueSeasonYear(seasonCode, seasonId));
+  context.officialSchedule = schedule;
+  return schedule;
+}
+
 /**
  * Biwenger supplies fantasy round/team identities. Official schedules and game codes
  * are resolved from EuroLeague provider / context and persisted directly into matches.
  */
 export async function syncBiwengerMatches(
   manager: SyncManager,
-  round: any,
-  _playersList: any = {},
+  round: Pick<BiwengerRound, 'id' | 'name'> & { dbId?: number },
   dependencies: MatchesDependencies = {}
 ) {
   const db = manager.context.db as any;
@@ -94,76 +84,19 @@ export async function syncBiwengerMatches(
 
   let games: BiwengerRoundGame[];
   let mappingResult: OfficialTeamMappingRecord[];
-  let officialGames: OfficialMatchRow[] = [];
+  let officialGames: OfficialScheduleGame[];
   try {
-    const getSchedulePromise = (async (): Promise<OfficialScheduleGame[]> => {
-      if (manager.context.officialSchedule && manager.context.officialSchedule.length > 0) {
-        return manager.context.officialSchedule;
-      }
-      if (dependencies.getSchedule) {
-        const seasonCode = manager.context.season?.euroleagueCode;
-        if (!seasonCode) {
-          throw new Error(`Season ${seasonId} has no official EuroLeague code binding.`);
-        }
-        const seasonYear = euroleagueSeasonYear(seasonCode, seasonId);
-        const schedule = await dependencies.getSchedule(seasonYear);
-        manager.context.officialSchedule = schedule;
-        return schedule;
-      }
-      if (
-        manager.context.euroleague &&
-        typeof manager.context.euroleague.getSchedule === 'function'
-      ) {
-        const seasonCode = manager.context.season?.euroleagueCode;
-        if (!seasonCode) {
-          throw new Error(`Season ${seasonId} has no official EuroLeague code binding.`);
-        }
-        const seasonYear = euroleagueSeasonYear(seasonCode, seasonId);
-        const schedule = await manager.context.euroleague.getSchedule(seasonYear);
-        manager.context.officialSchedule = schedule;
-        return schedule;
-      }
-      return [];
-    })();
-
-    const [gamesRes, scheduleRes] = await manager.phase(
+    [games, officialGames] = await manager.phase(
       'retrieve',
-      () => Promise.all([fetchGames(round.id), getSchedulePromise]),
-      round.id
-    );
-    games = gamesRes;
-    mappingResult = await manager.phase('compare', () => getMappings(seasonId, db), round.id);
-    officialGames = await manager.phase(
-      'prepare',
       () =>
-        scheduleRes.map((game: OfficialScheduleGame) => ({
-          game_code: game.gameCode,
-          round_number: game.roundNumber,
-          scheduled_at: game.scheduledAt,
-          status: game.isPlayed ? 'finished' : 'scheduled',
-          home_team_code: game.homeTeamCode,
-          away_team_code: game.awayTeamCode,
-          home_score: null,
-          away_score: null,
-          home_score_regtime: null,
-          away_score_regtime: null,
-          home_q1: null,
-          away_q1: null,
-          home_q2: null,
-          away_q2: null,
-          home_q3: null,
-          away_q3: null,
-          home_q4: null,
-          away_q4: null,
-          home_ot: null,
-          away_ot: null,
-          arena_code: game.arenaCode,
-          arena_name: game.arenaName,
-          arena_capacity: game.arenaCapacity,
-        })),
+        Promise.all([
+          fetchGames(round.id),
+          retrieveSchedule(manager.context, seasonId, dependencies.getSchedule),
+        ]),
       round.id
     );
-  } catch (error: any) {
+    mappingResult = await manager.phase('compare', () => getMappings(seasonId, db), round.id);
+  } catch (error) {
     throw new Error('Could not load fantasy and official match inputs.', { cause: error });
   }
 
@@ -201,9 +134,6 @@ export async function syncBiwengerMatches(
   };
 }
 
-/** Compatibility export */
-export const run = syncBiwengerMatches;
-
 function validateRoundTeams(games: BiwengerRoundGame[], round: string | number) {
   const seen = new Set<number>();
   for (const game of games) {
@@ -220,11 +150,11 @@ function validateRoundTeams(games: BiwengerRoundGame[], round: string | number) 
 
 export function proposeMatchLinks(
   games: BiwengerRoundGame[],
-  officialGames: OfficialMatchRow[],
+  officialGames: OfficialScheduleGame[],
   mappingResult: OfficialTeamMappingRecord[],
   round: { id: number; name: string }
 ) {
-  const dbRoundId = round.id;
+  const expectedRound = roundNumber(round.name);
   const codeByTeam = new Map<number, string>(
     mappingResult.map((row: any) => [
       row.teamId ?? row.team_id,
@@ -240,11 +170,11 @@ export function proposeMatchLinks(
     const homeCode = homeId != null ? codeByTeam.get(homeId) : undefined;
     const awayCode = awayId != null ? codeByTeam.get(awayId) : undefined;
     const candidates = officialGames.filter(
-      (item) => item.home_team_code === homeCode && item.away_team_code === awayCode
+      (item) => item.homeTeamCode === homeCode && item.awayTeamCode === awayCode
     );
     const official = closestOfficialGame(
       candidates,
-      roundNumber(round.name),
+      expectedRound,
       typeof game.date === 'number' ? game.date : null
     );
 
@@ -256,30 +186,16 @@ export function proposeMatchLinks(
     }
 
     writes.push({
-      round_id: dbRoundId,
+      round_id: round.id,
       round_name: round.name,
       home_id: homeId,
       away_id: awayId,
-      date: official.scheduled_at ? new Date(official.scheduled_at).toISOString() : null,
-      status: official.status,
-      home_score: official.home_score,
-      away_score: official.away_score,
-      home_score_regtime: official.home_score_regtime,
-      away_score_regtime: official.away_score_regtime,
-      home_q1: official.home_q1,
-      away_q1: official.away_q1,
-      home_q2: official.home_q2,
-      away_q2: official.away_q2,
-      home_q3: official.home_q3,
-      away_q3: official.away_q3,
-      home_q4: official.home_q4,
-      away_q4: official.away_q4,
-      home_ot: official.home_ot,
-      away_ot: official.away_ot,
-      official_game_code: official.game_code,
-      arena_code: official.arena_code,
-      arena_name: official.arena_name,
-      arena_capacity: official.arena_capacity,
+      date: official.scheduledAt ? new Date(official.scheduledAt).toISOString() : null,
+      status: official.isPlayed ? 'finished' : 'scheduled',
+      official_game_code: official.gameCode,
+      arena_code: official.arenaCode,
+      arena_name: official.arenaName,
+      arena_capacity: official.arenaCapacity,
     });
   }
   return { writes, unresolved };
