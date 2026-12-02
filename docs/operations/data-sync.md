@@ -48,18 +48,18 @@ accidentally enabling sync for a frozen season.
 
 ## Modes
 
-| Command                                                     | Purpose                                                              |
-| ----------------------------------------------------------- | -------------------------------------------------------------------- |
-| `npm run sync`                                              | Routine ordered refresh.                                             |
-| `npm run sync:bootstrap`                                    | Routine pipeline plus one-time initial squads and user colors.       |
-| `npm run sync:live`                                         | Official data, live fantasy points and missing Biwenger lineups.     |
-| `npm run sync:playoffs -- --season YYYY-YY`                 | Apply custom playoff metadata and results from checked-in JSON.      |
-| `npm run sync:euroleague`                                   | Preview EuroLeague official website bio data & photoshoot portraits. |
-| `npm run sync:euroleague:apply`                             | Commit EuroLeague official website photoshoot portraits & bio data.  |
-| `npm run sync -- --step=match-linking`                      | Run one descriptive step for diagnosis or recovery.                  |
-| `npm run sync -- --step=euroleague-games --force-game=CODE` | Reconcile one old finalized official game.                           |
+| Command                                                     | Purpose                                                          |
+| ----------------------------------------------------------- | ---------------------------------------------------------------- |
+| `npm run sync`                                              | Routine ordered refresh.                                         |
+| `npm run sync:bootstrap`                                    | Routine pipeline plus one-time initial squads and user colors.   |
+| `npm run sync:live`                                         | Official data, live fantasy points and missing Biwenger lineups. |
+| `npm run sync:playoffs -- --season YYYY-YY`                 | Apply custom playoff metadata and results from checked-in JSON.  |
+| `npm run sync:euroleague`                                   | Preview official EuroLeague website portraits and crests.        |
+| `npm run sync:euroleague:apply`                             | Apply validated EuroLeague website portraits and crests.         |
+| `npm run sync -- --step=match-linking`                      | Run one descriptive step for diagnosis or recovery.              |
+| `npm run sync -- --step=euroleague-games --force-game=CODE` | Reconcile one old finalized official game.                       |
 
-For official EuroLeague website photoshoot scraping and bio enrichment, see the
+For official EuroLeague website image collection and import, see the
 [EuroLeague official website sync runbook](euroleague-website-sync.md).
 
 The **Bootstrap Sync** GitHub Actions workflow exposes `sync:bootstrap` as a manual-only production
@@ -69,23 +69,23 @@ once when initializing an active season, review the completed run, and only then
 
 The declarative pipeline is:
 
-| Order | Step ID                   | Source              | Main storage owned                                                     | Modes              |
-| ----: | ------------------------- | ------------------- | ---------------------------------------------------------------------- | ------------------ |
-|     1 | `biwenger-catalog`        | Biwenger            | `players`, `teams`, `player_seasons`                                   | routine, bootstrap |
-|     2 | `biwenger-price-history`  | Biwenger            | `market_values`, namespaced `sync_meta` checkpoints                    | routine, bootstrap |
-|     3 | `euroleague-master-data`  | EuroLeague          | `matches`, standings, team/player mappings                             | routine, bootstrap |
-|     4 | `euroleague-postseason`   | EuroLeague          | `official_schedule_games` phases and postseason scores                 | all                |
-|     5 | `match-linking`           | Biwenger + database | `matches` links and official sporting fields                           | routine, bootstrap |
-|     6 | `biwenger-users`          | Biwenger            | `users`, `user_seasons`                                                | routine, bootstrap |
-|     7 | `euroleague-games`        | EuroLeague          | game state, boxscores, events, shots, sporting round statistics        | all                |
-|     8 | `biwenger-fantasy-points` | Biwenger            | only `player_round_stats.fantasy_points`                               | all                |
-|     9 | `biwenger-lineups`        | Biwenger            | `lineups`, `user_rounds`                                               | all                |
-|    10 | `biwenger-board`          | Biwenger            | transfers, bids, finances, and prediction pools in one pagination pass | routine, bootstrap |
-|    11 | `biwenger-squads`         | Biwenger            | current `player_seasons.owner_id`                                      | routine, bootstrap |
-|    12 | `biwenger-market`         | Biwenger            | current-day `market_listings` snapshot                                 | routine, bootstrap |
-|    13 | `biwenger-tournaments`    | Biwenger            | tournaments, phases, fixtures, and standings                           | routine, bootstrap |
-|    14 | `initial-squads`          | Database            | `initial_squads`                                                       | bootstrap          |
-|    15 | `user-colors`             | Database            | `user_seasons.color_index`                                             | bootstrap          |
+| Order | Step ID                   | Source              | Main storage owned                                                                                | Modes              |
+| ----: | ------------------------- | ------------------- | ------------------------------------------------------------------------------------------------- | ------------------ |
+|     1 | `biwenger-catalog`        | Biwenger            | `players` catalogue fields, `teams`, `team_seasons`, fantasy catalogue fields in `player_seasons` | routine, bootstrap |
+|     2 | `biwenger-price-history`  | Biwenger            | `market_values`, namespaced `sync_meta` checkpoints                                               | routine, bootstrap |
+|     3 | `euroleague-master-data`  | EuroLeague          | `matches` calendar date and venue, standings, team and player mappings                            | routine, bootstrap |
+|     4 | `euroleague-postseason`   | EuroLeague          | `official_schedule_games` phases and postseason scores                                            | all                |
+|     5 | `match-linking`           | Biwenger + database | `matches` fantasy round, team and official game links with calendar initialization                | routine, bootstrap |
+|     6 | `biwenger-users`          | Biwenger            | `users`, `user_seasons`                                                                           | routine, bootstrap |
+|     7 | `euroleague-games`        | EuroLeague          | game state, boxscores, events, shots, sporting round statistics                                   | all                |
+|     8 | `biwenger-fantasy-points` | Biwenger            | only `player_round_stats.fantasy_points`                                                          | all                |
+|     9 | `biwenger-lineups`        | Biwenger            | `lineups`, `user_rounds`                                                                          | all                |
+|    10 | `biwenger-board`          | Biwenger            | transfers, bids, finances, and prediction pools in one pagination pass                            | routine, bootstrap |
+|    11 | `biwenger-squads`         | Biwenger            | current `player_seasons.owner_id`                                                                 | routine, bootstrap |
+|    12 | `biwenger-market`         | Biwenger            | current-day `market_listings` snapshot                                                            | routine, bootstrap |
+|    13 | `biwenger-tournaments`    | Biwenger            | tournaments, phases, fixtures, and standings                                                      | routine, bootstrap |
+|    14 | `initial-squads`          | Database            | `initial_squads`                                                                                  | bootstrap          |
+|    15 | `user-colors`             | Database            | `user_seasons.color_index`                                                                        | bootstrap          |
 
 `euroleague-postseason` stores every official game with its phase (`RS`, `PI`, `PO`, `FF`) and
 `round_code` set to the schedule group (for example `PLAYOFF A`), then fills final scores for played
@@ -93,12 +93,14 @@ non-RS games from the game report. An unknown phase code fails the step. It reus
 loaded by `euroleague-master-data` when both run, and fetches it otherwise (live mode).
 
 Running a single step is an explicit recovery operation and does not automatically run its declared
-dependencies. Check that prerequisite data is current first. Numeric `--step` values are rejected.
+dependencies. The runner verifies stored prerequisites declared in the pipeline for live and
+isolated executions. Steps also check their own provider and database inputs. Review the
+freshness of the stored data before recovery. Numeric `--step` values are rejected.
 
 To preview player links against the refreshed Biwenger catalogue, run
 `npm run sync -- --step=euroleague-master-data --preview-player-mappings`.
 The preview reads the active season and the official catalogue, reports new and unresolved
-links, and performs no database writes. Surname-only matching requires a unique alias in both
+links, and runs its database reads on a dedicated read-only transaction. Surname-only matching requires a unique alias in both
 team catalogues. Use the existing `--force-game` command to repair affected finalized games
 after the links are confirmed.
 
@@ -113,6 +115,46 @@ Use the [disposable database checks](../contributing/testing.md#browser-verifica
 schema and multi-season isolation. For a controlled production activation, use the
 [season lifecycle runbook](season-lifecycle.md) and verify the frozen-season fingerprint.
 The earlier two-pass live-provider test command has been retired.
+
+## Module boundaries and write ownership
+
+[The pipeline](../../src/lib/sync/pipeline.ts) selects modules by mode and records prerequisites and
+write groups. Each step has its entry point under [sync modules](../../src/lib/sync/modules).
+Incoming data is prepared before publication. Compare functions use the stored state required by
+their decisions. SQL mutations live in [database mutations](../../src/lib/db/mutations). The
+independent [website workflow](euroleague-website-sync.md) compares a manifest against official
+codes and checks the target state again when applying it.
+
+| Stored fields                                                                            | Authority                                                    | Omission and precedence                                                                                                                                             |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `players.id/name/img`                                                                    | Biwenger catalogue via initial identity or late registration | Existing global identity is preserved.                                                                                                                              |
+| `players.birth_date/country/height/weight`                                               | Biwenger details through the catalogue biography operation   | Catalogue creation and price history can fill empty fields. Populated values survive.                                                                               |
+| `player_seasons` team, position, status, current price, increment and fantasy aggregates | Biwenger catalogue                                           | Late lineup registration creates missing rows. The scoped maintenance command can reconcile the current price from the latest saved market value of that season.    |
+| `player_seasons.owner_id`                                                                | Complete Biwenger squads                                     | Invalid coverage preserves the stored set. Changes are checked and committed for the target season together.                                                        |
+| `official_player_mappings` provider identity, link, status, match method and confidence  | EuroLeague season profiles reconciled against Biwenger       | Confirmed and ignored mappings survive. Game ingestion delegates code and full-name matches to the mapping owner. The surname rule requires the full season roster. |
+| Official portrait and crest fields with `raw_payload.website_image`                      | Official EuroLeague website                                  | Valid web images take precedence over API images. Website apply uses season and official code, including codes whose fantasy link is pending.                       |
+| `matches.round_id/round_name/home_id/away_id/official_game_code`                         | Match linking                                                | Ambiguous calendar matches are reported as pending.                                                                                                                 |
+| `matches.date/arena_code/arena_name/arena_capacity`                                      | EuroLeague calendar                                          | Match linking seeds calendar values. The boxscore feed can fill empty date and venue fields.                                                                        |
+| `matches` scores, periods, overtime, coaches, officials and sporting status              | Official game feeds                                          | Calendar refresh preserves live or finished state. A finalized report can correct scores. Missing fields preserve saved values.                                     |
+| `player_round_stats` sporting fields, events and shots                                   | Official game feeds                                          | A game commits as a unit. Game replay preserves `fantasy_points`.                                                                                                   |
+| `player_round_stats.fantasy_points`                                                      | Biwenger round reports                                       | A missing score preserves the saved value. Zero and negative scores are valid updates.                                                                              |
+| `users.name` and `user_seasons.name/icon/status`                                         | Biwenger league standings                                    | Missing icons preserve saved icons. A historical lineup can ensure a missing inactive membership and preserves existing membership status.                          |
+| `user_seasons.color_index`                                                               | User color assignment                                        | Updates existing memberships in stable name and ID order.                                                                                                           |
+| `lineups` and `user_rounds`                                                              | Biwenger manager snapshots                                   | Missing snapshots are retained. The lineup and available final result commit together for a manager and round.                                                      |
+
+### Diagnostic results
+
+- `retrieve` covers provider calls. `prepare` covers input normalization and validation.
+  `compare` covers saved-state reads and decisions. `apply` covers mutations.
+- `Sync phase` records carry a run ID, season, mode, step, elapsed time and the game, player,
+  round or page identifier where available. `Sync outcome` records include the decision,
+  counters and any reason. A failed step can also list units committed before the failure.
+- `pending` marks unavailable or unresolved data. `blocked` identifies an unavailable
+  prerequisite. `conflict` requires a new comparison with stored state. `no_work` means
+  there were no eligible changes to process, and `unchanged` means the saved values matched.
+- The CLI retains the lock contention exit behavior for scheduled sync. Its run is identified by
+  `lock_unavailable` in the programmatic result. Verify session affinity on the production
+  connection before changing the contention exit code.
 
 ## Daily player price history
 
@@ -132,7 +174,7 @@ due for routine retry. Checkpoints use `biwenger-price-history:v1:<season>:<play
 `sync_meta` table; changes to season boundaries invalidate freshness. Price writes and the checkpoint
 commit atomically. Valid empty histories are counted separately and checked again after 24 hours;
 malformed responses or failed writes never advance a checkpoint. Failed players are reported by ID;
-the remaining due players are still attempted, then the step fails so the pipeline stops and exits nonzero.
+the remaining due players are still attempted. The step fails, dependent steps are blocked, and the CLI exits nonzero after independent steps complete.
 Rerunning routine mode retains successful work and retries due players.
 
 Two concurrent player reads preserve the provider client's request delays and rate-limit retries.

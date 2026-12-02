@@ -1,6 +1,6 @@
 import { readBiwengerRoundGames } from '@/features/provider/server';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { run } from '../steps/biwenger-catalog.js';
+import { run } from '../modules/biwenger-catalog/index';
 import * as client from '../../api/biwenger-client.js';
 
 // Mock biwenger-client
@@ -46,7 +46,7 @@ describe('syncPlayers', () => {
         return { rows: [], rowCount: 1 };
       }),
       connect: async () => ({
-        query: vi.fn(),
+        query: db.query,
         release: vi.fn(),
       }),
     };
@@ -60,6 +60,8 @@ describe('syncPlayers', () => {
       teams: competition.data.data.teams,
       rounds: competition.data.rounds || [],
     }),
+    phase: async (_phase, run) => run(),
+    countCommitted: vi.fn(),
     log: vi.fn(),
     error: vi.fn(),
   });

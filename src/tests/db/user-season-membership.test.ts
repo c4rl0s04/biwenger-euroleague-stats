@@ -196,11 +196,8 @@ describe('user and user_seasons multi-season membership normalization', () => {
 
       expect(mockDb.query).toHaveBeenCalledTimes(1);
       const [sql, params] = mockDb.query.mock.calls[0];
-      expect(sql).toContain(
-        'INSERT INTO user_seasons (season_id, user_id, name, color_index, updated_at)'
-      );
-      expect(sql).toContain('ON CONFLICT(season_id, user_id) DO UPDATE SET');
-      expect(sql).toContain('color_index = excluded.color_index');
+      expect(sql).toContain('UPDATE user_seasons SET color_index = $3');
+      expect(sql).toContain('WHERE season_id = $1 AND user_id = $2');
       expect(sql).not.toContain('UPDATE users');
       expect(params).toEqual(['2025-26', 'user-123', 4]);
     });

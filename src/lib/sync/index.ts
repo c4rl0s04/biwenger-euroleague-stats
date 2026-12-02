@@ -1,17 +1,9 @@
 import * as dotenv from 'dotenv';
 import * as path from 'path';
+import { fileURLToPath } from 'node:url';
+import type { SyncRequest } from './run-sync';
 
-dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
-dotenv.config();
-
-interface SyncCliOptions {
-  mode: 'routine' | 'bootstrap' | 'live';
-  step?: string;
-  forceGame?: number;
-  forceRound?: number;
-  season?: string;
-  previewPlayerMappings?: true;
-}
+type SyncCliOptions = SyncRequest;
 
 export function parseSyncArgs(args: string[]): SyncCliOptions {
   let mode: SyncCliOptions['mode'] = 'routine';
@@ -82,29 +74,33 @@ export function parseSyncArgs(args: string[]): SyncCliOptions {
 
 export async function syncData(args = process.argv.slice(2)): Promise<number> {
   const options = parseSyncArgs(args);
-  const [{ CONFIG }, { SyncManager }, { selectPipeline }] = await Promise.all([
-    import('../config'),
-    import('./manager'),
-    import('./pipeline'),
-  ]);
+  dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
+  dotenv.config();
+  const [{ CONFIG }, { createCliPool }, { runSync }, { createEuroleagueClient }] =
+    await Promise.all([
+      import('../config'),
+      import('../db/cli'),
+      import('./run-sync'),
+      import('../api/euroleague/runtime'),
+    ]);
 
   if (!options.previewPlayerMappings && !process.env.BIWENGER_TOKEN && !CONFIG.API.TOKEN) {
     throw new Error('BIWENGER_TOKEN is required.');
   }
 
-  const manager = new SyncManager({
-    mode: options.mode,
-    forceGame: options.forceGame,
-    forceRound: options.forceRound,
-    seasonId: options.season,
-    previewPlayerMappings: options.previewPlayerMappings,
-  });
-  for (const step of selectPipeline(options.mode, options.step)) manager.addStep(step);
-  await manager.run();
-  return manager.hasErrors || (options.previewPlayerMappings && manager.lockUnavailable) ? 1 : 0;
+  const db = createCliPool();
+  try {
+    const result = await runSync(options, { db, euroleague: createEuroleagueClient() });
+    return result.status === 'failed' ||
+      (options.previewPlayerMappings && result.status === 'lock_unavailable')
+      ? 1
+      : 0;
+  } finally {
+    await db.end();
+  }
 }
 
-if (process.env.NODE_ENV !== 'test') {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   void import('../observability/sync-sentry').then(async ({ runSyncCli }) => {
     process.exit(await runSyncCli(syncData, 'fatal-unhandled', 'Synchronization failed:'));
   });

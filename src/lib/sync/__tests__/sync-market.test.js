@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { run } from '../steps/biwenger-board.js';
+import { run } from '../modules/biwenger-board/index';
 
 vi.mock('../../config.js', () => ({
   CONFIG: {
@@ -58,6 +58,8 @@ describe('syncBoard', () => {
       rounds: [],
     })),
     resolveRoundId: (round) => round.id,
+    phase: async (_phase, run) => run(),
+    countCommitted: vi.fn(),
     log: vi.fn(),
     warn: vi.fn(),
   });

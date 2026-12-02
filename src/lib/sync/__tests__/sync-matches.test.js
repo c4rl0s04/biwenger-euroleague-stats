@@ -1,6 +1,6 @@
 import { readBiwengerRoundGames } from '@/features/provider/server';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { run as syncMatches } from '../services/biwenger/matches.js';
+import { run as syncMatches } from '../modules/match-linking/service';
 
 // Mock biwenger-client
 vi.mock('../../api/biwenger-client.js', () => ({
@@ -83,6 +83,9 @@ describe('syncMatches', () => {
       ],
     },
     resolveRoundId: (round) => round.dbId || round.id,
+    phase: async (_phase, run) => run(),
+    countCommitted: vi.fn(),
+    warn: vi.fn(),
     log: vi.fn(),
   });
 

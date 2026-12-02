@@ -117,21 +117,8 @@ export function prepareMatchMutations(
         )
         ON CONFLICT(season_id, round_id, home_id, away_id) DO UPDATE SET
           round_name=excluded.round_name,
-          status=excluded.status,
-          home_score=COALESCE(excluded.home_score,matches.home_score),
-          away_score=COALESCE(excluded.away_score,matches.away_score),
-          home_score_regtime=COALESCE(excluded.home_score_regtime,matches.home_score_regtime),
-          away_score_regtime=COALESCE(excluded.away_score_regtime,matches.away_score_regtime),
-          home_q1=COALESCE(excluded.home_q1,matches.home_q1),
-          away_q1=COALESCE(excluded.away_q1,matches.away_q1),
-          home_q2=COALESCE(excluded.home_q2,matches.home_q2),
-          away_q2=COALESCE(excluded.away_q2,matches.away_q2),
-          home_q3=COALESCE(excluded.home_q3,matches.home_q3),
-          away_q3=COALESCE(excluded.away_q3,matches.away_q3),
-          home_q4=COALESCE(excluded.home_q4,matches.home_q4),
-          away_q4=COALESCE(excluded.away_q4,matches.away_q4),
-          home_ot=COALESCE(excluded.home_ot,matches.home_ot),
-          away_ot=COALESCE(excluded.away_ot,matches.away_ot),
+          status=CASE WHEN matches.status IN ('live', 'finished') THEN matches.status
+                      ELSE EXCLUDED.status END,
           date=COALESCE(excluded.date,matches.date),
           official_game_code=COALESCE(excluded.official_game_code,matches.official_game_code),
           arena_code=COALESCE(excluded.arena_code,matches.arena_code),

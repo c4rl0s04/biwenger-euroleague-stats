@@ -1,6 +1,7 @@
 import type { EuroleagueClient } from '../api/euroleague/client';
 import type { OfficialScheduleGame } from '../api/euroleague/types';
 import type { pool } from '../db/client';
+import type { PoolClient } from 'pg';
 import type { BiwengerRound } from './rounds';
 import type { SyncSeasonContext } from './season-guard';
 
@@ -12,7 +13,7 @@ export interface BiwengerCompetitionSnapshot {
 }
 
 export interface SyncExecutionContext {
-  db: typeof pool | null;
+  db: typeof pool | PoolClient | null;
   seasonId?: string;
   season?: SyncSeasonContext;
   euroleague: EuroleagueClient;
