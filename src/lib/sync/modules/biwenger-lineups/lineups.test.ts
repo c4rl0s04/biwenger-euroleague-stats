@@ -54,19 +54,9 @@ describe('Biwenger Lineups Service', () => {
       },
     });
 
-    const knownPlayers: Record<string, any> = {
-      101: { id: 101, name: 'P1' },
-      102: { id: 102, name: 'P2' },
-      103: { id: 103, name: 'P3' },
-      104: { id: 104, name: 'P4' },
-      105: { id: 105, name: 'P5' },
-      106: { id: 106, name: 'P6' },
-    };
-
     const result = await syncBiwengerLineups(
       manager,
       { id: 1, name: 'Jornada 1', status: 'finished' },
-      knownPlayers,
       {
         replaceSnapshot: async (_db, _seasonId, userId, roundId, rows, result, user) => {
           await mockUpsertUser(user);
@@ -75,8 +65,7 @@ describe('Biwenger Lineups Service', () => {
           for (const row of rows) await mockUpsertLineup(row);
         },
         fetchRoundsLeague: mockFetchRoundsLeague,
-        readKnownPlayers: async () =>
-          new Map(Object.entries(knownPlayers).map(([id, value]) => [Number(id), value])),
+        readKnownPlayers: async () => new Set([101, 102, 103, 104, 105, 106]),
       }
     );
 
@@ -110,18 +99,12 @@ describe('round snapshot validation', () => {
         data: { round: { standings: [{ id: 1, name: 'Alice', lineup }] } },
       })),
       replaceSnapshot: vi.fn(async () => {}),
-      readKnownPlayers: async () =>
-        new Map(
-          [101, 103, 104, 105, 106].map((id) => [
-            id,
-            { id, puntos: 0, pointsHome: 0, pointsAway: 0 },
-          ])
-        ),
+      readKnownPlayers: async () => new Set([101, 103, 104, 105, 106]),
     };
   }
   it('retains a missing snapshot rather than deleting the saved squad', async () => {
     const deps = dependencies(undefined);
-    await syncBiwengerLineups(manager as never, round, {}, deps);
+    await syncBiwengerLineups(manager as never, round, deps);
     expect(deps.replaceSnapshot).not.toHaveBeenCalled();
   });
   it.each([
@@ -130,19 +113,14 @@ describe('round snapshot validation', () => {
     [101, 'bad'],
   ])('rejects malformed player slots %j before replacement', async (left, right) => {
     const deps = dependencies({ players: [left, right] });
-    await expect(syncBiwengerLineups(manager as never, round, {}, deps)).rejects.toThrow(
+    await expect(syncBiwengerLineups(manager as never, round, deps)).rejects.toThrow(
       /Invalid lineup/
     );
     expect(deps.replaceSnapshot).not.toHaveBeenCalled();
   });
   it('preserves slot roles around an empty starter and resolves scalar captain IDs', async () => {
     const deps = dependencies({ players: [101, null, 103, 104, 105, 106], captain: 101 });
-    await syncBiwengerLineups(
-      manager as never,
-      round,
-      Object.fromEntries([101, 103, 104, 105, 106].map((id) => [id, { id }])),
-      deps
-    );
+    await syncBiwengerLineups(manager as never, round, deps);
     expect(deps.replaceSnapshot).toHaveBeenCalledWith(
       {},
       '2026-27',

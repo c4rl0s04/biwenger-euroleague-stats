@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { fetchPlayerDetails, fetchRoundsLeague } from '../../../api/biwenger-client';
 import { replaceLineupSnapshot } from '../../../db/mutations/lineups';
 import type { SyncManager } from '../../manager';
-import { getExistingPlayerSeasonMap } from '../../repositories/sync-queries';
+import { getSeasonPlayerIds } from '../../repositories/sync-queries';
 import { prepareLatePlayer, saveCataloguePlayer } from '../biwenger-catalog';
 import { prepareLineups } from './prepare';
 
@@ -10,14 +10,13 @@ export interface LineupsDependencies {
   replaceSnapshot?: typeof replaceLineupSnapshot;
   fetchRoundsLeague?: (roundId: number) => Promise<unknown>;
   fetchPlayerDetails?: (playerId: number) => Promise<unknown>;
-  readKnownPlayers?: typeof getExistingPlayerSeasonMap;
+  readKnownPlayers?: typeof getSeasonPlayerIds;
   savePlayer?: typeof saveCataloguePlayer;
 }
 
 export async function syncBiwengerLineups(
   manager: SyncManager,
   round: { id: number; name: string; status: string; dbId?: number },
-  _playersListInput?: unknown,
   dependencies: LineupsDependencies = {}
 ) {
   const counts = { insertedCount: 0, fetchedManagers: 0, acceptedLineups: 0, persistedResults: 0 };
@@ -32,7 +31,7 @@ export async function syncBiwengerLineups(
     ? manager.resolveRoundId(round)
     : (round.dbId ?? round.id);
   const getRound = dependencies.fetchRoundsLeague ?? fetchRoundsLeague;
-  const readPlayers = dependencies.readKnownPlayers ?? getExistingPlayerSeasonMap;
+  const readPlayers = dependencies.readKnownPlayers ?? getSeasonPlayerIds;
   const getPlayer = dependencies.fetchPlayerDetails ?? fetchPlayerDetails;
   const savePlayer = dependencies.savePlayer ?? saveCataloguePlayer;
   const replaceSnapshot = dependencies.replaceSnapshot ?? replaceLineupSnapshot;
@@ -61,12 +60,12 @@ export async function syncBiwengerLineups(
     },
     dbRoundId
   );
-  const latePlayers = new Map<number, ReturnType<typeof prepareLatePlayer>>();
+  const latePlayers: ReturnType<typeof prepareLatePlayer>[] = [];
   const unavailable = new Set<number>();
   for (const id of Array.from(missingIds)) {
     try {
       const details = await manager.phase('retrieve', () => getPlayer(id), id);
-      latePlayers.set(id, await manager.phase('prepare', () => prepareLatePlayer(details, id), id));
+      latePlayers.push(await manager.phase('prepare', () => prepareLatePlayer(details, id), id));
     } catch {
       unavailable.add(id);
       manager.warn(
@@ -78,7 +77,7 @@ export async function syncBiwengerLineups(
   await manager.phase(
     'apply',
     async () => {
-      for (const { row, biography } of Array.from(latePlayers.values())) {
+      for (const { row, biography } of latePlayers) {
         await savePlayer(db as Pool, seasonId, row, biography, true);
         manager.countCommitted('latePlayers');
       }

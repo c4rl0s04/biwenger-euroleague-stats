@@ -2,7 +2,6 @@ import { beforeEach, expect, it, vi } from 'vitest';
 vi.mock('../../repositories/sync-queries', () => ({
   getRoundManagerResultCoverage: vi.fn(),
   getRoundScheduleState: vi.fn(),
-  getPlayerDirectoryMap: vi.fn(),
 }));
 vi.mock('./service', () => ({ run: vi.fn() }));
 import {

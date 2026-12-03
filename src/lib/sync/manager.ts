@@ -11,12 +11,7 @@ import {
   type BiwengerCompetitionSnapshot,
   type SyncExecutionContext,
 } from './context';
-import {
-  canonicalRoundIds,
-  normalizeRoundName,
-  resolveRoundId,
-  type BiwengerRound,
-} from './rounds';
+import { canonicalRoundIds, resolveRoundId, type BiwengerRound } from './rounds';
 import { assertSyncSeasonWritable } from './season-guard';
 import { missingPersistedInput, type PersistedRequirement } from './repositories/requirements';
 import { SyncReporter, type ReporterWriter } from './reporter';
@@ -141,16 +136,16 @@ export class SyncManager {
     return this.setBiwengerCompetition(await fetchCompetition());
   }
 
-  normalizeRoundName(name: string | undefined): string {
-    return normalizeRoundName(name);
-  }
-
   resolveRoundId(round: Pick<BiwengerRound, 'id' | 'name'>): number {
     return resolveRoundId(round, this.roundIds);
   }
 
-  log(message: string): void {
+  private recordInfo(message: string): void {
     this.logs.push({ type: 'info', message, timestamp: new Date() });
+  }
+
+  log(message: string): void {
+    this.recordInfo(message);
     this.reporter.stepDetail(message);
   }
 
@@ -202,14 +197,55 @@ export class SyncManager {
     }
   }
 
+  private reportStepCompletion(
+    step: SyncStepDefinition,
+    durationMs: number,
+    result: SyncStepResult | void
+  ): void {
+    if (result?.status)
+      this.log(
+        `Sync outcome: ${JSON.stringify({
+          runId: this.runId,
+          seasonId: this.context.seasonId,
+          mode: this.mode,
+          stepId: step.id,
+          durationMs,
+          status: result.status,
+          reason: result.reason,
+          counts: result.counts,
+          committed: this.committed,
+        })}`
+      );
+    if (result?.summary) {
+      this.recordInfo(result.summary);
+    }
+    if (result?.counts) {
+      this.recordInfo(`Counts: ${JSON.stringify(result.counts)}`);
+    }
+
+    const unrenderedWarnings: string[] = [];
+    const remainingEmitted = [...this.currentStepWarnings];
+
+    for (const warning of result?.warnings || []) {
+      const matchIdx = remainingEmitted.indexOf(warning);
+      if (matchIdx !== -1) {
+        remainingEmitted.splice(matchIdx, 1);
+      } else {
+        unrenderedWarnings.push(warning);
+        this.warningsCount++;
+        this.recordInfo(`Warning: ${warning}`);
+      }
+    }
+
+    const stepResultForReporter = result ? { ...result, warnings: unrenderedWarnings } : result;
+    this.reporter.stepCompleted({ step, durationMs, result: stepResultForReporter });
+    this.recordInfo(`${step.id} completed in ${durationMs}ms.`);
+  }
+
   async run(): Promise<SyncRunResult> {
     const startedAt = Date.now();
     this.reporter.runStarted({ mode: this.mode, totalSteps: this.steps.length });
-    this.logs.push({
-      type: 'info',
-      message: `Starting ${this.mode} data sync...`,
-      timestamp: new Date(),
-    });
+    this.recordInfo(`Starting ${this.mode} data sync...`);
     let advisoryLock: AdvisoryLock | null = null;
     const database = this.runtime?.db ?? pool;
     this.context.db = database;
@@ -236,11 +272,7 @@ export class SyncManager {
         if (!advisoryLock.acquired) {
           this.lockUnavailable = true;
           this.reporter.runSkipped({ reason: 'Another synchronization is already running' });
-          this.logs.push({
-            type: 'info',
-            message: 'Another synchronization is already running. Skipping this run.',
-            timestamp: new Date(),
-          });
+          this.recordInfo('Another synchronization is already running. Skipping this run.');
           return result('lock_unavailable');
         }
       }
@@ -270,11 +302,9 @@ export class SyncManager {
         status: season.status,
         euroleagueCode: season.euroleagueCode,
       });
-      this.logs.push({
-        type: 'info',
-        message: `Writable season: ${season.seasonId} (${season.status}) [euroleague: ${season.euroleagueCode}].`,
-        timestamp: new Date(),
-      });
+      this.recordInfo(
+        `Writable season: ${season.seasonId} (${season.status}) [euroleague: ${season.euroleagueCode}].`
+      );
 
       for (let i = 0; i < this.steps.length; i++) {
         const step = this.steps[i];
@@ -288,16 +318,8 @@ export class SyncManager {
           total: this.steps.length,
           step,
         });
-        this.logs.push({
-          type: 'info',
-          message: `${step.id}: ${step.title}`,
-          timestamp: new Date(),
-        });
-        this.logs.push({
-          type: 'info',
-          message: `Source: ${step.source}; writes: ${step.writes.join(', ') || 'none'}`,
-          timestamp: new Date(),
-        });
+        this.recordInfo(`${step.id}: ${step.title}`);
+        this.recordInfo(`Source: ${step.source}; writes: ${step.writes.join(', ') || 'none'}`);
 
         // A dependency not selected for this run can be satisfied by existing data.
         const unavailableDependencies = step.dependencies.filter((id) => unavailableSteps.has(id));
@@ -354,59 +376,7 @@ export class SyncManager {
           });
           if (result?.status === 'blocked' || result?.status === 'conflict')
             unavailableSteps.add(step.id);
-          if (result?.status)
-            this.log(
-              `Sync outcome: ${JSON.stringify({
-                runId: this.runId,
-                seasonId: season.seasonId,
-                mode: this.mode,
-                stepId: step.id,
-                durationMs,
-                status: result.status,
-                reason: result.reason,
-                counts: result.counts,
-                committed: this.committed,
-              })}`
-            );
-          if (result?.summary) {
-            this.logs.push({ type: 'info', message: result.summary, timestamp: new Date() });
-          }
-          if (result?.counts) {
-            this.logs.push({
-              type: 'info',
-              message: `Counts: ${JSON.stringify(result.counts)}`,
-              timestamp: new Date(),
-            });
-          }
-
-          const stepEmittedWarnings = [...this.currentStepWarnings];
-          const unrenderedWarnings: string[] = [];
-          const remainingEmitted = [...stepEmittedWarnings];
-
-          for (const warning of result?.warnings || []) {
-            const matchIdx = remainingEmitted.indexOf(warning);
-            if (matchIdx !== -1) {
-              remainingEmitted.splice(matchIdx, 1);
-            } else {
-              unrenderedWarnings.push(warning);
-              this.warningsCount++;
-              this.logs.push({
-                type: 'info',
-                message: `Warning: ${warning}`,
-                timestamp: new Date(),
-              });
-            }
-          }
-
-          const stepResultForReporter = result
-            ? { ...result, warnings: unrenderedWarnings }
-            : result;
-          this.reporter.stepCompleted({ step, durationMs, result: stepResultForReporter });
-          this.logs.push({
-            type: 'info',
-            message: `${step.id} completed in ${durationMs}ms.`,
-            timestamp: new Date(),
-          });
+          this.reportStepCompletion(step, durationMs, result);
           completedStepsCount++;
         } catch (error) {
           const durationMs = Date.now() - stepStartedAt;
@@ -452,11 +422,7 @@ export class SyncManager {
           warningsCount: this.warningsCount,
           durationMs: totalDurationMs,
         });
-        this.logs.push({
-          type: 'info',
-          message: 'Sync finished with errors.',
-          timestamp: new Date(),
-        });
+        this.recordInfo('Sync finished with errors.');
       } else if (!this.lockUnavailable) {
         this.reporter.runCompleted({
           mode: this.mode,
@@ -466,11 +432,7 @@ export class SyncManager {
           durationMs: totalDurationMs,
           seasonId: this.context.seasonId,
         });
-        this.logs.push({
-          type: 'info',
-          message: 'Sync finished successfully.',
-          timestamp: new Date(),
-        });
+        this.recordInfo('Sync finished successfully.');
       }
     }
     return result(this.hasErrors ? 'failed' : 'completed');
