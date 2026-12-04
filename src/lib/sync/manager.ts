@@ -1,4 +1,7 @@
-import { getEuroleagueClient } from '../api/euroleague/runtime';
+import { randomUUID } from 'node:crypto';
+import { withBiwengerRunLeague } from '../api/biwenger-league-context';
+import type { Pool, PoolClient } from 'pg';
+import { createEuroleagueClient } from '../api/euroleague/runtime';
 import { pool } from '../db/client';
 import { validateSchemaReady } from '../db/schema-validation';
 import { clearCache } from '../utils/cache';
@@ -8,23 +11,49 @@ import {
   type BiwengerCompetitionSnapshot,
   type SyncExecutionContext,
 } from './context';
-import {
-  canonicalRoundIds,
-  normalizeRoundName,
-  resolveRoundId,
-  type BiwengerRound,
-} from './rounds';
+import { canonicalRoundIds, resolveRoundId, type BiwengerRound } from './rounds';
 import { assertSyncSeasonWritable } from './season-guard';
+import { missingPersistedInput, type PersistedRequirement } from './repositories/requirements';
 import { SyncReporter, type ReporterWriter } from './reporter';
 import { captureSyncError } from '../observability/sync-sentry';
 
 export type SyncMode = 'routine' | 'bootstrap' | 'live';
 export type SyncSource = 'biwenger' | 'euroleague' | 'database' | 'biwenger+database';
+export type SyncStatus =
+  'updated' | 'unchanged' | 'pending' | 'no_work' | 'blocked' | 'conflict' | 'failed';
+export type SyncPhase = 'retrieve' | 'prepare' | 'compare' | 'apply';
+
+export interface SyncRuntime {
+  db: Pool;
+  euroleague: SyncExecutionContext['euroleague'];
+}
+
+export interface SyncRunResult {
+  runId: string;
+  mode: SyncMode;
+  seasonId?: string;
+  status: 'completed' | 'failed' | 'lock_unavailable';
+  steps: {
+    stepId: string;
+    status: SyncStatus | 'completed';
+    durationMs: number;
+    reason?: string;
+    counts?: Record<string, number>;
+    phases: {
+      phase: SyncPhase;
+      unitId?: string | number;
+      status: 'completed' | 'failed';
+      durationMs: number;
+    }[];
+  }[];
+}
 
 export interface SyncStepResult {
   summary: string;
   counts?: Record<string, number>;
   warnings?: string[];
+  status?: SyncStatus;
+  reason?: string;
 }
 
 export interface SyncStepDefinition {
@@ -34,6 +63,7 @@ export interface SyncStepDefinition {
   writes: readonly string[];
   modes: readonly SyncMode[];
   dependencies: readonly string[];
+  persistedRequirements?: Readonly<Record<string, PersistedRequirement>>;
   run: (manager: SyncManager) => Promise<SyncStepResult | void>;
 }
 
@@ -54,6 +84,11 @@ export class SyncManager {
   warningsCount = 0;
   private currentStepWarnings: string[] = [];
   private roundIds = new Map<string, number>();
+  private readonly runtime?: SyncRuntime;
+  private currentStepId?: string;
+  private readonly runId = randomUUID();
+  private committed: Record<string, number> = {};
+  private phases: SyncRunResult['steps'][number]['phases'] = [];
 
   constructor(
     options: {
@@ -66,6 +101,7 @@ export class SyncManager {
       seasonId?: string;
       reporter?: SyncReporter;
       writer?: ReporterWriter;
+      runtime?: SyncRuntime;
     } = {}
   ) {
     this.mode = options.mode ?? 'routine';
@@ -75,7 +111,11 @@ export class SyncManager {
     this.forceRound = options.forceRound;
     this.previewPlayerMappings = options.previewPlayerMappings ?? false;
     this.targetSeasonId = options.seasonId;
-    this.context = { db: null, euroleague: getEuroleagueClient() };
+    this.runtime = options.runtime;
+    this.context = {
+      db: null,
+      euroleague: options.runtime?.euroleague ?? createEuroleagueClient(),
+    };
     this.reporter = options.reporter ?? new SyncReporter({ writer: options.writer });
   }
 
@@ -96,16 +136,16 @@ export class SyncManager {
     return this.setBiwengerCompetition(await fetchCompetition());
   }
 
-  normalizeRoundName(name: string | undefined): string {
-    return normalizeRoundName(name);
-  }
-
   resolveRoundId(round: Pick<BiwengerRound, 'id' | 'name'>): number {
     return resolveRoundId(round, this.roundIds);
   }
 
-  log(message: string): void {
+  private recordInfo(message: string): void {
     this.logs.push({ type: 'info', message, timestamp: new Date() });
+  }
+
+  log(message: string): void {
+    this.recordInfo(message);
     this.reporter.stepDetail(message);
   }
 
@@ -133,16 +173,92 @@ export class SyncManager {
     });
   }
 
-  async run(): Promise<void> {
+  countCommitted(unit: string, amount = 1): void {
+    this.committed[unit] = (this.committed[unit] ?? 0) + amount;
+  }
+
+  async phase<T>(
+    phase: SyncPhase,
+    execute: () => T | Promise<T>,
+    unitId?: string | number
+  ): Promise<T> {
+    const started = Date.now();
+    let status: 'completed' | 'failed' = 'failed';
+    try {
+      const result = await execute();
+      status = 'completed';
+      return result;
+    } finally {
+      const record = { phase, status, unitId, durationMs: Date.now() - started };
+      this.phases.push(record);
+      this.log(
+        `Sync phase: ${JSON.stringify({ runId: this.runId, seasonId: this.context.seasonId, mode: this.mode, stepId: this.currentStepId, ...record })}`
+      );
+    }
+  }
+
+  private reportStepCompletion(
+    step: SyncStepDefinition,
+    durationMs: number,
+    result: SyncStepResult | void
+  ): void {
+    if (result?.status)
+      this.log(
+        `Sync outcome: ${JSON.stringify({
+          runId: this.runId,
+          seasonId: this.context.seasonId,
+          mode: this.mode,
+          stepId: step.id,
+          durationMs,
+          status: result.status,
+          reason: result.reason,
+          counts: result.counts,
+          committed: this.committed,
+        })}`
+      );
+    if (result?.summary) {
+      this.recordInfo(result.summary);
+    }
+    if (result?.counts) {
+      this.recordInfo(`Counts: ${JSON.stringify(result.counts)}`);
+    }
+
+    const unrenderedWarnings: string[] = [];
+    const remainingEmitted = [...this.currentStepWarnings];
+
+    for (const warning of result?.warnings || []) {
+      const matchIdx = remainingEmitted.indexOf(warning);
+      if (matchIdx !== -1) {
+        remainingEmitted.splice(matchIdx, 1);
+      } else {
+        unrenderedWarnings.push(warning);
+        this.warningsCount++;
+        this.recordInfo(`Warning: ${warning}`);
+      }
+    }
+
+    const stepResultForReporter = result ? { ...result, warnings: unrenderedWarnings } : result;
+    this.reporter.stepCompleted({ step, durationMs, result: stepResultForReporter });
+    this.recordInfo(`${step.id} completed in ${durationMs}ms.`);
+  }
+
+  async run(): Promise<SyncRunResult> {
     const startedAt = Date.now();
     this.reporter.runStarted({ mode: this.mode, totalSteps: this.steps.length });
-    this.logs.push({
-      type: 'info',
-      message: `Starting ${this.mode} data sync...`,
-      timestamp: new Date(),
-    });
+    this.recordInfo(`Starting ${this.mode} data sync...`);
     let advisoryLock: AdvisoryLock | null = null;
-    this.context.db = pool;
+    const database = this.runtime?.db ?? pool;
+    this.context.db = database;
+    const selected = new Set(this.steps.map(({ id }) => id));
+    const results: SyncRunResult['steps'] = [];
+    let previewClient: PoolClient | undefined;
+    const result = (status: SyncRunResult['status']): SyncRunResult => ({
+      runId: this.runId,
+      mode: this.mode,
+      seasonId: this.context.seasonId,
+      status,
+      steps: results,
+    });
 
     let completedStepsCount = 0;
     const failedSteps: string[] = [];
@@ -152,65 +268,70 @@ export class SyncManager {
 
     try {
       if (this.useAdvisoryLock) {
-        advisoryLock = await acquireAdvisoryLock(pool, this.lockKey, this.mode);
+        advisoryLock = await acquireAdvisoryLock(database, this.lockKey, this.mode);
         if (!advisoryLock.acquired) {
           this.lockUnavailable = true;
           this.reporter.runSkipped({ reason: 'Another synchronization is already running' });
-          this.logs.push({
-            type: 'info',
-            message: 'Another synchronization is already running. Skipping this run.',
-            timestamp: new Date(),
-          });
-          return;
+          this.recordInfo('Another synchronization is already running. Skipping this run.');
+          return result('lock_unavailable');
         }
       }
 
-      await validateSchemaReady(pool);
+      if (this.previewPlayerMappings) {
+        previewClient = await (database as Pool).connect();
+        await previewClient.query('BEGIN READ ONLY');
+        this.context.db = previewClient;
+      }
+      await validateSchemaReady(this.context.db);
 
-      const season = await assertSyncSeasonWritable(pool, this.targetSeasonId);
+      const season = await assertSyncSeasonWritable(this.context.db, {
+        explicitSeasonId: this.targetSeasonId,
+        requireDatabase: !this.runtime,
+        requireBiwenger:
+          !this.previewPlayerMappings &&
+          (!this.runtime || this.steps.some((step) => step.source.startsWith('biwenger'))),
+      });
       this.context.season = season;
       this.context.seasonId = season.seasonId;
 
       const { CONFIG } = await import('../config');
-      if (!CONFIG.API.LEAGUE_ID && season.sourceLeagueId) {
-        CONFIG.API.LEAGUE_ID = season.sourceLeagueId;
-      }
+      const leagueId = CONFIG.API.LEAGUE_ID || season.sourceLeagueId;
 
       this.reporter.seasonResolved({
         seasonId: season.seasonId,
         status: season.status,
         euroleagueCode: season.euroleagueCode,
       });
-      this.logs.push({
-        type: 'info',
-        message: `Writable season: ${season.seasonId} (${season.status}) [euroleague: ${season.euroleagueCode}].`,
-        timestamp: new Date(),
-      });
+      this.recordInfo(
+        `Writable season: ${season.seasonId} (${season.status}) [euroleague: ${season.euroleagueCode}].`
+      );
 
       for (let i = 0; i < this.steps.length; i++) {
         const step = this.steps[i];
         const stepStartedAt = Date.now();
+        this.phases = [];
+        this.committed = {};
+        this.currentStepId = step.id;
         this.currentStepWarnings = [];
         this.reporter.stepStarted({
           index: i + 1,
           total: this.steps.length,
           step,
         });
-        this.logs.push({
-          type: 'info',
-          message: `${step.id}: ${step.title}`,
-          timestamp: new Date(),
-        });
-        this.logs.push({
-          type: 'info',
-          message: `Source: ${step.source}; writes: ${step.writes.join(', ') || 'none'}`,
-          timestamp: new Date(),
-        });
+        this.recordInfo(`${step.id}: ${step.title}`);
+        this.recordInfo(`Source: ${step.source}; writes: ${step.writes.join(', ') || 'none'}`);
 
         // A dependency not selected for this run can be satisfied by existing data.
         const unavailableDependencies = step.dependencies.filter((id) => unavailableSteps.has(id));
         if (unavailableDependencies.length) {
           unavailableSteps.add(step.id);
+          results.push({
+            stepId: step.id,
+            status: 'blocked',
+            durationMs: 0,
+            reason: unavailableDependencies.join(', '),
+            phases: [],
+          });
           this.log(
             `Skipped ${step.id}: dependency unavailable (${unavailableDependencies.join(', ')}).`
           );
@@ -218,50 +339,57 @@ export class SyncManager {
         }
 
         try {
-          const result = await step.run(this);
-          const durationMs = Date.now() - stepStartedAt;
-          if (result?.summary) {
-            this.logs.push({ type: 'info', message: result.summary, timestamp: new Date() });
+          const missing: string[] = [];
+          for (const [dependency, requirement] of Object.entries(
+            step.persistedRequirements ?? {}
+          )) {
+            if (selected.has(dependency)) continue;
+            const input = await missingPersistedInput(
+              this.context.db,
+              season.seasonId,
+              requirement
+            );
+            if (input) missing.push(input);
           }
-          if (result?.counts) {
-            this.logs.push({
-              type: 'info',
-              message: `Counts: ${JSON.stringify(result.counts)}`,
-              timestamp: new Date(),
+          if (missing.length) {
+            const reason = missing.join(', ');
+            unavailableSteps.add(step.id);
+            results.push({
+              stepId: step.id,
+              status: 'blocked',
+              durationMs: Date.now() - stepStartedAt,
+              reason,
+              phases: [],
             });
+            this.log(`Skipped ${step.id}: missing persisted prerequisite (${reason}).`);
+            continue;
           }
-
-          const stepEmittedWarnings = [...this.currentStepWarnings];
-          const unrenderedWarnings: string[] = [];
-          const remainingEmitted = [...stepEmittedWarnings];
-
-          for (const warning of result?.warnings || []) {
-            const matchIdx = remainingEmitted.indexOf(warning);
-            if (matchIdx !== -1) {
-              remainingEmitted.splice(matchIdx, 1);
-            } else {
-              unrenderedWarnings.push(warning);
-              this.warningsCount++;
-              this.logs.push({
-                type: 'info',
-                message: `Warning: ${warning}`,
-                timestamp: new Date(),
-              });
-            }
-          }
-
-          const stepResultForReporter = result
-            ? { ...result, warnings: unrenderedWarnings }
-            : result;
-          this.reporter.stepCompleted({ step, durationMs, result: stepResultForReporter });
-          this.logs.push({
-            type: 'info',
-            message: `${step.id} completed in ${durationMs}ms.`,
-            timestamp: new Date(),
+          const result = await withBiwengerRunLeague(leagueId, () => step.run(this));
+          const durationMs = Date.now() - stepStartedAt;
+          results.push({
+            stepId: step.id,
+            status: result?.status ?? 'completed',
+            durationMs,
+            reason: result?.reason,
+            counts: result?.counts,
+            phases: this.phases,
           });
+          if (result?.status === 'blocked' || result?.status === 'conflict')
+            unavailableSteps.add(step.id);
+          this.reportStepCompletion(step, durationMs, result);
           completedStepsCount++;
         } catch (error) {
           const durationMs = Date.now() - stepStartedAt;
+          results.push({
+            stepId: step.id,
+            status: 'failed',
+            durationMs,
+            reason: this.phases.find((phase) => phase.status === 'failed')?.phase,
+            counts: this.committed,
+            phases: this.phases,
+          });
+          if (Object.keys(this.committed).length)
+            this.log(`Units committed before failure: ${JSON.stringify(this.committed)}`);
           failedSteps.push(step.id);
           unavailableSteps.add(step.id);
           this.error(`${step.id} failed.`, error, { stepId: step.id, durationMs });
@@ -272,11 +400,18 @@ export class SyncManager {
       this.error('Synchronization preconditions failed.', error, { stepId: 'preconditions' });
       this.reporter.preconditionsFailed({ error });
     } finally {
+      if (previewClient) {
+        try {
+          await previewClient.query('ROLLBACK');
+          previewClient.release();
+        } catch (error) {
+          previewClient.release(true);
+          this.error('Player mapping preview could not release its transaction.', error);
+        }
+      }
       if (!this.hasErrors && !this.lockUnavailable && !this.previewPlayerMappings) clearCache();
       if (advisoryLock?.acquired) await advisoryLock.release();
-      if (this.context.db && typeof this.context.db.end === 'function') {
-        await this.context.db.end();
-      }
+      if (!this.runtime) await database.end();
 
       const totalDurationMs = Date.now() - startedAt;
       if (this.hasErrors) {
@@ -287,11 +422,7 @@ export class SyncManager {
           warningsCount: this.warningsCount,
           durationMs: totalDurationMs,
         });
-        this.logs.push({
-          type: 'info',
-          message: 'Sync finished with errors.',
-          timestamp: new Date(),
-        });
+        this.recordInfo('Sync finished with errors.');
       } else if (!this.lockUnavailable) {
         this.reporter.runCompleted({
           mode: this.mode,
@@ -301,12 +432,9 @@ export class SyncManager {
           durationMs: totalDurationMs,
           seasonId: this.context.seasonId,
         });
-        this.logs.push({
-          type: 'info',
-          message: 'Sync finished successfully.',
-          timestamp: new Date(),
-        });
+        this.recordInfo('Sync finished successfully.');
       }
     }
+    return result(this.hasErrors ? 'failed' : 'completed');
   }
 }

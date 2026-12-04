@@ -1,3 +1,4 @@
+import { getBiwengerRunLeague } from '@/lib/api/biwenger-league-context';
 import { CONFIG } from '@/lib/config';
 import type {
   BiwengerCommandOptions,
@@ -133,6 +134,7 @@ export class BiwengerProviderClient {
       context?.token || this.defaultToken || CONFIG.API.TOKEN || process.env.BIWENGER_TOKEN;
     const leagueId =
       context?.leagueId ||
+      getBiwengerRunLeague() ||
       this.defaultLeagueId ||
       CONFIG.API.LEAGUE_ID ||
       process.env.BIWENGER_LEAGUE_ID;

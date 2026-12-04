@@ -6,7 +6,7 @@ import {
 import { runMigrations } from '../../../../scripts/db/migrate';
 import { getFantasyPointLiveRounds, hasActiveMatchesInWindow } from './sync-queries';
 import { preparePlayerStatMutations } from '../../db/mutations/player-stats';
-import { syncFantasyPoints } from '../services/biwenger/fantasy-points';
+import { syncFantasyPoints } from '../modules/biwenger-fantasy-points/service';
 
 // Never loads application credentials or connects to DATABASE_URL.
 describe.skipIf(process.env.RUN_FANTASY_POINTS_DB_TESTS !== 'true')(
@@ -56,7 +56,11 @@ describe.skipIf(process.env.RUN_FANTASY_POINTS_DB_TESTS !== 'true')(
         ).rows[0].fantasy_points;
       await mutations.updateFantasyPoints({ playerId: 900001, roundId: 2, fantasyPoints: null });
       expect(await score()).toBe(12);
-      const manager = { context: { db: local.pool, seasonId: '2026-27' } };
+      const manager = {
+        context: { db: local.pool, seasonId: '2026-27' },
+        phase: async (_phase: string, run: () => unknown) => run(),
+        countCommitted: () => {},
+      };
       for (const points of [0, -2, 15, 15, null]) {
         await syncFantasyPoints(
           manager as never,

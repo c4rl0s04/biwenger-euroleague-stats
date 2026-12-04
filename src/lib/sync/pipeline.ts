@@ -1,19 +1,19 @@
 import type { SyncMode, SyncStepDefinition } from './manager';
-import { run as syncBiwengerBoard } from './steps/biwenger-board';
-import { run as syncBiwengerPriceHistory } from './steps/biwenger-price-history';
-import { run as syncBiwengerCatalog } from './steps/biwenger-catalog';
-import { run as syncBiwengerFantasyPoints } from './steps/biwenger-fantasy-points';
-import { run as syncBiwengerLineups } from './steps/biwenger-lineups';
-import { run as syncBiwengerMarket } from './steps/biwenger-market';
-import { run as syncBiwengerSquads } from './steps/biwenger-squads';
-import { run as syncBiwengerTournaments } from './steps/biwenger-tournaments';
-import { run as syncBiwengerUsers } from './steps/biwenger-users';
-import { run as syncEuroleagueGames } from './steps/euroleague-games';
-import { run as syncEuroleagueMasterData } from './steps/euroleague-master-data';
-import { run as syncEuroleaguePostseason } from './steps/euroleague-postseason';
-import { run as syncInitialSquads } from './steps/initial-squads';
-import { run as syncMatches } from './steps/match-linking';
-import { run as syncUserColors } from './steps/user-colors';
+import { run as syncBiwengerBoard } from './modules/biwenger-board';
+import { run as syncBiwengerPriceHistory } from './modules/biwenger-price-history';
+import { run as syncBiwengerCatalog } from './modules/biwenger-catalog';
+import { run as syncBiwengerFantasyPoints } from './modules/biwenger-fantasy-points';
+import { run as syncBiwengerLineups } from './modules/biwenger-lineups';
+import { run as syncBiwengerMarket } from './modules/biwenger-market';
+import { run as syncBiwengerSquads } from './modules/biwenger-squads';
+import { run as syncBiwengerTournaments } from './modules/biwenger-tournaments';
+import { run as syncBiwengerUsers } from './modules/biwenger-users';
+import { run as syncEuroleagueGames } from './modules/euroleague-games';
+import { run as syncEuroleagueMasterData } from './modules/euroleague-master-data';
+import { run as syncEuroleaguePostseason } from './modules/euroleague-postseason';
+import { run as syncInitialSquads } from './modules/initial-squads';
+import { run as syncMatches } from './modules/match-linking';
+import { run as syncUserColors } from './modules/user-colors';
 
 export const SYNC_STEP_IDS = [
   'biwenger-catalog',
@@ -40,7 +40,13 @@ export const PIPELINE: readonly SyncStepDefinition[] = [
     id: 'biwenger-catalog',
     title: 'Fantasy player, team and round catalogue',
     source: 'biwenger',
-    writes: ['players', 'teams', 'player_seasons'],
+    writes: [
+      'players:identity',
+      'players:biography',
+      'teams',
+      'team_seasons',
+      'player_seasons:catalogue',
+    ],
     modes: ['routine', 'bootstrap'],
     dependencies: [],
     run: syncBiwengerCatalog,
@@ -52,13 +58,19 @@ export const PIPELINE: readonly SyncStepDefinition[] = [
     writes: ['market_values', 'sync_meta:biwenger-price-history', 'players:biography'],
     modes: ['routine', 'bootstrap'],
     dependencies: ['biwenger-catalog'],
+    persistedRequirements: { 'biwenger-catalog': 'fantasy_players' },
     run: syncBiwengerPriceHistory,
   },
   {
     id: 'euroleague-master-data',
     title: 'Official calendar, standings and season mappings',
     source: 'euroleague',
-    writes: ['official_team_standings', 'official_team_mappings', 'official_player_mappings'],
+    writes: [
+      'official_team_standings',
+      'official_team_mappings',
+      'official_player_mappings',
+      'matches:schedule',
+    ],
     modes: ['routine', 'bootstrap'],
     dependencies: ['biwenger-catalog'],
     run: syncEuroleagueMasterData,
@@ -76,9 +88,10 @@ export const PIPELINE: readonly SyncStepDefinition[] = [
     id: 'match-linking',
     title: 'Fantasy rounds linked to the official calendar',
     source: 'biwenger+database',
-    writes: ['matches'],
+    writes: ['matches:fantasy_link', 'matches:schedule_initialization'],
     modes: ['routine', 'bootstrap'],
     dependencies: ['biwenger-catalog', 'euroleague-master-data'],
+    persistedRequirements: { 'euroleague-master-data': 'official_teams' },
     run: syncMatches,
   },
   {
@@ -94,9 +107,17 @@ export const PIPELINE: readonly SyncStepDefinition[] = [
     id: 'euroleague-games',
     title: 'Official scores, boxscores, play-by-play and shots',
     source: 'euroleague',
-    writes: ['matches', 'player_round_stats:sporting', 'official_play_by_play', 'official_shots'],
+    writes: [
+      'matches:sporting',
+      'matches:schedule_fallback',
+      'player_round_stats:sporting',
+      'official_play_by_play',
+      'official_shots',
+      'official_player_mappings:delegated_identity',
+    ],
     modes: ['routine', 'bootstrap', 'live'],
     dependencies: ['match-linking'],
+    persistedRequirements: { 'match-linking': 'linked_games' },
     run: syncEuroleagueGames,
   },
   {
@@ -106,13 +127,19 @@ export const PIPELINE: readonly SyncStepDefinition[] = [
     writes: ['player_round_stats:fantasy_points'],
     modes: ['routine', 'bootstrap', 'live'],
     dependencies: ['match-linking'],
+    persistedRequirements: { 'match-linking': 'linked_games' },
     run: syncBiwengerFantasyPoints,
   },
   {
     id: 'biwenger-lineups',
     title: 'Manager lineups and round results',
     source: 'biwenger',
-    writes: ['lineups', 'user_rounds'],
+    writes: [
+      'lineups',
+      'user_rounds',
+      'users:delegated_membership',
+      'player_seasons:delegated_identity',
+    ],
     modes: ['routine', 'bootstrap', 'live'],
     dependencies: ['biwenger-users', 'match-linking'],
     run: syncBiwengerLineups,
@@ -124,6 +151,7 @@ export const PIPELINE: readonly SyncStepDefinition[] = [
     writes: ['fichajes', 'transfer_bids', 'finances', 'porras'],
     modes: ['routine', 'bootstrap'],
     dependencies: ['biwenger-catalog', 'biwenger-users'],
+    persistedRequirements: { 'biwenger-users': 'active_managers' },
     run: syncBiwengerBoard,
   },
   {
@@ -133,6 +161,10 @@ export const PIPELINE: readonly SyncStepDefinition[] = [
     writes: ['player_seasons:owner_id'],
     modes: ['routine', 'bootstrap'],
     dependencies: ['biwenger-catalog', 'biwenger-users'],
+    persistedRequirements: {
+      'biwenger-users': 'active_managers',
+      'biwenger-catalog': 'fantasy_players',
+    },
     run: syncBiwengerSquads,
   },
   {
@@ -159,7 +191,7 @@ export const PIPELINE: readonly SyncStepDefinition[] = [
     source: 'database',
     writes: ['initial_squads'],
     modes: ['bootstrap'],
-    dependencies: ['biwenger-board', 'biwenger-squads'],
+    dependencies: ['biwenger-board', 'biwenger-squads', 'biwenger-price-history'],
     run: syncInitialSquads,
   },
   {

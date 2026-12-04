@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readFile, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import dotenv from 'dotenv';
@@ -12,19 +14,9 @@ import {
   type Asset,
   collectionSchema,
   manifestSchema,
-  normalize,
   teamLogoUrl,
 } from './types';
 import { validateImage } from './validate';
-
-const { values } = parseArgs({
-  options: {
-    input: { type: 'string', default: DEFAULT_COLLECTION_PATH },
-    'dry-run': { type: 'boolean', default: false },
-    apply: { type: 'boolean', default: false },
-    manifest: { type: 'string' },
-  },
-});
 
 type Row = Record<string, unknown>;
 
@@ -72,11 +64,7 @@ export function preview(assets: Asset[], state: Awaited<ReturnType<typeof snapsh
     const candidates =
       asset.kind === 'player'
         ? state.mappings.filter((row) => row.provider_player_code === asset.code)
-        : state.teams.filter(
-            (row) =>
-              row.provider_team_code === asset.code ||
-              normalize(String(row.provider_name)) === normalize(asset.teamName || '')
-          );
+        : state.teams.filter((row) => row.provider_team_code === asset.code);
     if (candidates.length !== 1) {
       unresolved.push({
         name: asset.name,
@@ -97,6 +85,14 @@ export function preview(assets: Asset[], state: Awaited<ReturnType<typeof snapsh
   }
 
   return { entries, unresolved };
+}
+
+function savedImage(row: Row, kind: Asset['kind']) {
+  const raw = row.raw_payload as { website_image?: { collected_at?: string } } | null;
+  return {
+    url: kind === 'player' ? row.image_url : row.crest_url,
+    provenance: raw?.website_image ?? null,
+  };
 }
 
 export async function applyManifest(db: PoolClient, manifest: Manifest, digest: string) {
@@ -120,10 +116,23 @@ export async function applyManifest(db: PoolClient, manifest: Manifest, digest: 
     if (state.target !== manifest.target) throw new Error('Database target fingerprint mismatch');
 
     const mutations = prepareOfficialMappingMutations(db, manifest.season);
+    const players = new Map(state.mappings.map((row) => [row.provider_player_code, row]));
+    const teams = new Map(state.teams.map((row) => [row.provider_team_code, row]));
     let updatedPortraits = 0;
     let updatedCrests = 0;
     for (const entry of manifest.entries) {
       if (!entry.url || !entry.validation) continue;
+      const row = (entry.kind === 'player' ? players : teams).get(entry.code);
+      if (!row) throw new Error(`Official ${entry.kind} missing: ${entry.code}`);
+      const current = savedImage(row, entry.kind);
+      const previous = savedImage(entry.before, entry.kind);
+      if (current.url === entry.url && current.provenance) continue;
+      const newerImage =
+        current.provenance?.collected_at &&
+        Date.parse(current.provenance.collected_at) > Date.parse(manifest.collectedAt);
+      if (newerImage || hash(current) !== hash(previous)) {
+        throw new Error(`Official image changed after comparison for ${entry.kind} ${entry.code}.`);
+      }
       const provenance = {
         source: 'euroleague_website',
         page: entry.page,
@@ -134,16 +143,7 @@ export async function applyManifest(db: PoolClient, manifest: Manifest, digest: 
         await mutations.updateWebsitePlayerPortrait(entry.code, entry.url, provenance);
         updatedPortraits++;
       } else {
-        const result = await db.query(
-          `UPDATE official_team_mappings
-           SET crest_url = $1,
-               raw_payload = COALESCE(NULLIF(raw_payload, 'null'::jsonb), '{}'::jsonb) ||
-                 jsonb_build_object('website_image', $2::jsonb),
-               updated_at = NOW()
-           WHERE season_id = $3 AND provider = 'euroleague_advanced' AND provider_team_code = $4`,
-          [entry.url, JSON.stringify(provenance), manifest.season, entry.code]
-        );
-        if (result.rowCount !== 1) throw new Error(`Official team missing: ${entry.code}`);
+        await mutations.updateWebsiteTeamCrest(entry.code, entry.url, provenance);
         updatedCrests++;
       }
     }
@@ -157,6 +157,14 @@ export async function applyManifest(db: PoolClient, manifest: Manifest, digest: 
 }
 
 async function main() {
+  const { values } = parseArgs({
+    options: {
+      input: { type: 'string', default: DEFAULT_COLLECTION_PATH },
+      'dry-run': { type: 'boolean', default: false },
+      apply: { type: 'boolean', default: false },
+      manifest: { type: 'string' },
+    },
+  });
   const isDryRun = values['dry-run'];
   const isApply = values.apply;
 
@@ -250,7 +258,7 @@ async function main() {
   }
 }
 
-if (process.argv[1]?.endsWith('sync.ts')) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((err) => {
     console.error('Synchronization failed:', err instanceof Error ? err.message : err);
     process.exitCode = 1;

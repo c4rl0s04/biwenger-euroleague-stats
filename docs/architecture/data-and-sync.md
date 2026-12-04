@@ -98,7 +98,7 @@ in `player_round_stats`. Granular play-by-play and shot data remain in their ded
 
 The EuroLeague integration is split into a validated HTTP client under
 [`src/lib/api/euroleague`](../../src/lib/api/euroleague), orchestration services under
-[`src/lib/sync/services/euroleague`](../../src/lib/sync/services/euroleague), and focused database
+[`src/lib/sync/modules`](../../src/lib/sync/modules), and focused database
 mutations under [`src/lib/db/mutations/official`](../../src/lib/db/mutations/official). The legacy
 XML/API implementation is preserved in the `archive/euroleague-legacy-2025-26` Git tag rather than
 remaining on the active execution path.
