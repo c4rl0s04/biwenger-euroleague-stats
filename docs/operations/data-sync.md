@@ -46,26 +46,33 @@ accidentally enabling sync for a frozen season.
    recovery is scoped to one step, use its documented step selector and verify the affected data.
    For a failed guard or invalid provider payload, resolve the input or configuration first.
 
-## Modes
+## Choose a sync
 
-| Command                                                     | Purpose                                                          |
-| ----------------------------------------------------------- | ---------------------------------------------------------------- |
-| `npm run sync`                                              | Routine ordered refresh.                                         |
-| `npm run sync:bootstrap`                                    | Routine pipeline plus one-time initial squads and user colors.   |
-| `npm run sync:live`                                         | Official data, live fantasy points and missing Biwenger lineups. |
-| `npm run sync:playoffs -- --season YYYY-YY`                 | Apply custom playoff metadata and results from checked-in JSON.  |
-| `npm run sync:euroleague`                                   | Preview official EuroLeague website portraits and crests.        |
-| `npm run sync:euroleague:apply`                             | Apply validated EuroLeague website portraits and crests.         |
-| `npm run sync -- --step=match-linking`                      | Run one descriptive step for diagnosis or recovery.              |
-| `npm run sync -- --step=euroleague-games --force-game=CODE` | Reconcile one old finalized official game.                       |
+### Data sync
 
-For official EuroLeague website image collection and import, see the
-[EuroLeague official website sync runbook](euroleague-website-sync.md).
+Run the same pipeline locally through `npm run sync`. The three GitHub Actions entry points share
+[one job](../../.github/workflows/sync-data-job.yml) for setup, season validation, and execution.
 
-The **Bootstrap Sync** GitHub Actions workflow exposes `sync:bootstrap` as a manual-only production
-operation. It runs the full provider preflight before writing and has no scheduled trigger. Use it
-once when initializing an active season, review the completed run, and only then enable the routine
-**Scheduled Sync** workflow.
+| Mode      | Local command                      | GitHub Actions entry | Purpose                                                                                 |
+| --------- | ---------------------------------- | -------------------- | --------------------------------------------------------------------------------------- |
+| Routine   | `npm run sync`                     | Scheduled Sync       | Refresh the catalogue, links, games, and fantasy data.                                  |
+| Bootstrap | `npm run sync -- --mode=bootstrap` | Bootstrap Sync       | Initialize an active season with an additional pass for initial squads and user colors. |
+| Live      | `npm run sync -- --mode=live`      | Live Fantasy Sync    | Refresh official game data, fantasy points, and lineups during game windows.            |
+
+The `sync:bootstrap` and `sync:live` scripts are aliases for the corresponding modes.
+Bootstrap is manual. Review its run before enabling the routine workflow for a new season.
+Use `npm run sync -- --step=match-linking` for one step. Use
+`npm run sync -- --step=euroleague-games --force-game=CODE` for one official game replay.
+
+### Website images and maintenance
+
+The [EuroLeague Website Sync](euroleague-website-sync.md) collects, validates, and applies portraits
+and crests by official code. Locally, `sync:euroleague` previews an image collection and
+`sync:euroleague:apply` writes validated images.
+
+The `npm run sync:playoffs -- --season YYYY-YY` command applies custom playoff metadata and results
+from checked-in JSON. The [price cache repair](database-safety.md#player-price-cache-repair) is a
+separate season-scoped maintenance command.
 
 The declarative pipeline is:
 
@@ -242,9 +249,7 @@ coverage to pick up corrections; bootstrap is available for explicit recovery.
 
 Live refresh selects rounds with a local live match or a match scheduled between
 24 hours ago and one hour ahead, including finished matches. This keeps the final
-fantasy update eligible after official ingestion finishes a match. The existing live
-workflow runs every five minutes during its configured Tuesday–Friday UTC window;
-it is not a guarantee of round-the-clock coverage. Routine refreshes catch later corrections.
+fantasy update eligible after official ingestion finishes a match. When enabled, the live workflow is scheduled every five minutes during its configured Tuesday–Friday UTC window. Routine refreshes catch later corrections.
 
 Each nonempty fantasy run validates the first competition round's dates against the
 writable season before any fantasy writes, including single-step recovery. Numeric
