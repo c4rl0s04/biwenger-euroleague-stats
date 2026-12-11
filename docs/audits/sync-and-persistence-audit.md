@@ -227,5 +227,10 @@ Phase and outcome logs include the failed phase and distinguish proposed work fr
 
 [PR #266](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/266) handles the season
 lifecycle lock separately. Two disposable PostgreSQL connections verified contention and
-release on commit and rollback. The hosted workflow connection still requires independent
-session affinity verification before changing the contention exit status to `75`.
+release on commit and rollback.
+
+The shared Actions job uses the Supabase session pooler on port `5432`.
+The [Actions session probe](https://github.com/c4rl0s04/biwenger-euroleague-stats/actions/runs/48872030002)
+confirmed that a second session could not acquire the lock after 12 idle minutes. The first
+session released the lock and the second acquired it. Routine, bootstrap, and live syncs report
+`lock_unavailable` and exit with code `75` when another worker holds the lock.
