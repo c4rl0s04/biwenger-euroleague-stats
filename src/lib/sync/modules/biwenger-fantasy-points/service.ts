@@ -1,0 +1,91 @@
+import type { Pool } from 'pg';
+import { readFantasyPoints } from '../../repositories/fantasy-points';
+import { applyFantasyScores } from './apply';
+import { compareFantasyPoints } from './compare';
+import { prepareFantasyPoints } from './prepare';
+import { readBiwengerRoundGames } from './retrieve';
+import { type PlayerStatMutations } from '../../../db/mutations/player-stats';
+import type { DbClient } from '../../../db/mutations/matches';
+import type { SyncManager } from '../../manager';
+import type { BiwengerRound } from '../../rounds';
+
+export interface FantasyPointsDependencies {
+  fetchRoundGames?: typeof readBiwengerRoundGames;
+  readStored?: typeof readFantasyPoints;
+  prepareMutations?: (db: DbClient, seasonId: string) => PlayerStatMutations;
+}
+
+export async function syncFantasyPoints(
+  manager: SyncManager,
+  round: BiwengerRound & { dbId: number },
+  dependencies: FantasyPointsDependencies = {}
+): Promise<{
+  reports: number;
+  playerScores: number;
+  missingScores: number;
+  changed: number;
+  conflict: boolean;
+  contradictory: number;
+}> {
+  const seasonId = manager.context.seasonId;
+  if (!seasonId) throw new Error('The writable season was not resolved.');
+  if (!manager.context.db) throw new Error('The sync database was not initialized.');
+  const games = await manager.phase(
+    'retrieve',
+    () => (dependencies.fetchRoundGames || readBiwengerRoundGames)(round.id),
+    round.id
+  );
+  const { scores, reports, missingScores, contradictory } = await manager.phase(
+    'prepare',
+    () => prepareFantasyPoints(games, round.dbId),
+    round.id
+  );
+  const db = manager.context.db as Pool;
+  const changes = scores.length
+    ? await manager.phase(
+        'compare',
+        async () =>
+          compareFantasyPoints(
+            scores,
+            await (dependencies.readStored ?? readFantasyPoints)(
+              db,
+              seasonId,
+              round.dbId,
+              scores.map((score) => score.playerId)
+            )
+          ),
+        round.id
+      )
+    : [];
+  if (contradictory.length) {
+    manager.warn(
+      `Round ${round.dbId}: contradictory Biwenger scores for player IDs ${contradictory.join(', ')}.`
+    );
+  }
+  manager.countProposed('scores', changes.length);
+  let applied = false;
+  if (changes.length) {
+    applied = await manager.phase(
+      'apply',
+      async () => {
+        if (!dependencies.prepareMutations)
+          return applyFantasyScores(db, seasonId, round.dbId, changes);
+        const mutations = dependencies.prepareMutations(db, seasonId);
+        for (const { playerId, roundId, fantasyPoints } of changes) {
+          await mutations.updateFantasyPoints({ playerId, roundId, fantasyPoints });
+        }
+        return true;
+      },
+      round.id
+    );
+    if (applied) manager.countCommitted('scores', changes.length, round.dbId);
+  }
+  return {
+    reports,
+    playerScores: scores.length,
+    missingScores,
+    changed: applied ? changes.length : 0,
+    conflict: changes.length > 0 && !applied,
+    contradictory: contradictory.length,
+  };
+}

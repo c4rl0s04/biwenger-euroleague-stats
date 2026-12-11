@@ -1,14 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   getExistingPlayerIdentities,
-  getExistingPlayerSeasonMap,
   getLiveRounds,
   getFantasyPointLiveRounds,
   getOfficialTeamMappings,
-  getPlayerDirectoryMap,
   getRoundManagerResultCoverage,
   getRoundScheduleState,
   getSeasonActiveUserNames,
+  getSeasonPlayerIds,
   hasActiveMatchesInWindow,
 } from '../sync-queries';
 
@@ -31,54 +30,14 @@ describe('sync-queries repository', () => {
     });
   });
 
-  describe('getPlayerDirectoryMap', () => {
-    it('returns a dictionary keyed by player ID', async () => {
-      const mockDb = {
-        select: vi.fn().mockReturnValue({
-          from: vi.fn().mockResolvedValue([
-            { id: 1, name: 'Facundo Campazzo' },
-            { id: 2, name: 'Walter Tavares' },
-          ]),
-        }),
-      };
-
-      const result = await getPlayerDirectoryMap(mockDb as any);
-      expect(result).toEqual({
-        1: { id: 1, name: 'Facundo Campazzo' },
-        2: { id: 2, name: 'Walter Tavares' },
-      });
-    });
-  });
-
-  describe('getExistingPlayerSeasonMap', () => {
-    it('returns a Map of player season records for the given season', async () => {
-      const mockDb = {
-        select: vi.fn().mockReturnValue({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockResolvedValue([
-              { id: 10, puntos: 150, pointsHome: 80, pointsAway: 70 },
-              { id: 20, puntos: null, pointsHome: null, pointsAway: null },
-            ]),
-          }),
-        }),
-      };
-
-      const result = await getExistingPlayerSeasonMap('2025-26', mockDb as any);
-      expect(result).toBeInstanceOf(Map);
-      expect(result.get(10)).toEqual({
-        id: 10,
-        puntos: 150,
-        pointsHome: 80,
-        pointsAway: 70,
-      });
-      // Nulls should fall back to 0
-      expect(result.get(20)).toEqual({
-        id: 20,
-        puntos: 0,
-        pointsHome: 0,
-        pointsAway: 0,
-      });
-    });
+  it('only reads player IDs for season membership checks', async () => {
+    const where = vi.fn().mockResolvedValue([{ id: 10 }, { id: 20 }]);
+    const mockDb = {
+      select: vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ where }) }),
+    };
+    expect(await getSeasonPlayerIds('2025-26', mockDb as any)).toEqual(new Set([10, 20]));
+    expect(mockDb.select).toHaveBeenCalledWith({ id: expect.anything() });
+    expect(where).toHaveBeenCalledOnce();
   });
 
   describe('getSeasonActiveUserNames', () => {

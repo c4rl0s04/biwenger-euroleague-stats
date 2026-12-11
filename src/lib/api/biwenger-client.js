@@ -5,6 +5,7 @@ import { readBiwengerBoardPage } from './biwenger-board';
  */
 
 import { CONFIG } from '../config.js';
+import { getBiwengerRunLeague } from './biwenger-league-context';
 import {
   biwengerProviderClient,
   BiwengerRateLimitError,
@@ -65,18 +66,22 @@ export async function biwengerFetch(endpoint, options = {}) {
   );
 }
 
+function leagueId() {
+  return getBiwengerRunLeague() ?? CONFIG.API.LEAGUE_ID;
+}
+
 // --- Specific method exports ---
 
 export async function fetchMarket() {
-  return readBiwengerBoardPage(biwengerFetch, CONFIG.API.LEAGUE_ID, 0, 100);
+  return readBiwengerBoardPage(biwengerFetch, leagueId(), 0, 100);
 }
 
 export async function fetchLeague() {
-  return biwengerFetch(CONFIG.ENDPOINTS.BIWENGER.LEAGUE_STANDINGS(CONFIG.API.LEAGUE_ID));
+  return biwengerFetch(CONFIG.ENDPOINTS.BIWENGER.LEAGUE_STANDINGS(leagueId()));
 }
 
 export async function fetchTransfers(offset = 0, limit = 20) {
-  return readBiwengerBoardPage(biwengerFetch, CONFIG.API.LEAGUE_ID, offset, limit);
+  return readBiwengerBoardPage(biwengerFetch, leagueId(), offset, limit);
 }
 
 export async function fetchCompetition() {
@@ -104,5 +109,5 @@ export async function fetchTournament(tournamentId) {
 }
 
 export async function fetchMarketListings() {
-  return biwengerFetch(CONFIG.ENDPOINTS.BIWENGER.MARKET(CONFIG.API.LEAGUE_ID));
+  return biwengerFetch(CONFIG.ENDPOINTS.BIWENGER.MARKET(leagueId()));
 }

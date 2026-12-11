@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { regularSeasonStandingsRound } from '../../sync/services/euroleague/master-data';
+import { regularSeasonStandingsRound } from '../../sync/modules/euroleague-master-data/retrieve';
 import { EuroleagueClient } from '../euroleague/client';
 import { parseOfficialPhase } from '../euroleague/phase';
 

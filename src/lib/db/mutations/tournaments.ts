@@ -1,3 +1,9 @@
+import type { Pool } from 'pg';
+import { inTransaction } from '../transaction';
+import type { SyncExecutionContext } from '../../sync/context';
+import { readTournament } from '../../sync/repositories/tournaments';
+import type { compareTournament } from '../../sync/modules/biwenger-tournaments/compare';
+
 import { pool as defaultDb } from '../client';
 import { CONFIG } from '../../config';
 
@@ -35,6 +41,7 @@ export interface UpsertPhaseParams {
   name: string;
   type: string;
   order_index: number;
+  id?: number;
 }
 
 export interface UpsertFixtureParams {
@@ -97,7 +104,16 @@ export function prepareTournamentMutations(
     },
 
     upsertPhase: async (phase: UpsertPhaseParams): Promise<number> => {
-      const { tournament_id, name, type, order_index } = phase;
+      const { tournament_id, name, type, order_index, id } = phase;
+      if (id !== undefined) {
+        const updated = await db.query(
+          `UPDATE tournament_phases SET name = $4, type = $5, order_index = $6
+           WHERE season_id = $1 AND tournament_id = $2 AND id = $3 RETURNING id`,
+          [seasonId, tournament_id, id, name, type, order_index]
+        );
+        if (!updated.rows.length) throw new Error(`Tournament phase ${id} no longer exists.`);
+        return id;
+      }
 
       // Note: We don't have a stable ID from API for phases usually,
       // but we have a unique constraint on (season_id, tournament_id, order_index).
@@ -189,11 +205,22 @@ export function prepareTournamentMutations(
 
       await db.query(
         `
-        INSERT INTO tournament_standings (
-          season_id, tournament_id, phase_name, group_name, user_id,
-          position, points, won, lost, drawn, scored, against
+        WITH existing AS (
+          SELECT id FROM tournament_standings
+          WHERE season_id = $1 AND tournament_id = $2
+            AND phase_name IS NOT DISTINCT FROM $3
+            AND group_name IS NOT DISTINCT FROM $4
+            AND user_id IS NOT DISTINCT FROM $5
+        ), updated AS (
+          UPDATE tournament_standings
+          SET position = $6, points = $7, won = $8, lost = $9, drawn = $10, scored = $11, against = $12
+          WHERE id = (SELECT id FROM existing)
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        INSERT INTO tournament_standings (
+          season_id, tournament_id, phase_name, group_name, user_id, position, points, won, lost, drawn, scored, against
+        )
+        SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
+        WHERE NOT EXISTS (SELECT 1 FROM existing)
         ON CONFLICT(season_id, tournament_id, phase_name, group_name, user_id) DO UPDATE SET
           position = EXCLUDED.position,
           points = EXCLUDED.points,
@@ -238,4 +265,53 @@ export async function upsertFixture(fixture: UpsertFixtureParams): Promise<void>
 
 export async function upsertStanding(standing: UpsertStandingParams): Promise<void> {
   return defaultMutations.upsertStanding(standing);
+}
+
+export type TournamentWriterFactory = (
+  db: unknown,
+  options: { seasonId: string }
+) => TournamentMutations;
+
+export async function applyTournament(
+  db: SyncExecutionContext['db'],
+  seasonId: string,
+  plan: ReturnType<typeof compareTournament>,
+  createWriter?: TournamentWriterFactory
+) {
+  if (createWriter) {
+    await persistTournament(createWriter(db, { seasonId }), plan);
+    return true;
+  }
+  if (!db || 'release' in db) throw new Error('Tournament sync requires a pool.');
+  return inTransaction(db as Pool, async (client) => {
+    await client.query(
+      'LOCK TABLE tournaments, tournament_phases, tournament_fixtures, tournament_standings IN SHARE ROW EXCLUSIVE MODE'
+    );
+    const current = await readTournament(client, seasonId, plan.id);
+    if (JSON.stringify(current) !== JSON.stringify(plan.expected)) return false;
+    await persistTournament(prepareTournamentMutations(client, { seasonId }), plan);
+    return true;
+  });
+}
+
+async function persistTournament(
+  writer: TournamentMutations,
+  plan: ReturnType<typeof compareTournament>
+) {
+  if (plan.tournament) await writer.upsertTournament(plan.tournament);
+  const phaseIds = new Map(plan.activePhaseIds);
+  for (const phase of plan.phases) {
+    const id = await writer.upsertPhase({
+      tournament_id: plan.id,
+      ...(phase.id === undefined ? {} : { id: phase.id }),
+      name: phase.name,
+      type: phase.type,
+      order_index: phase.order,
+    });
+    phaseIds.set(phase.type, id);
+  }
+  for (const { phaseType, ...fixture } of plan.fixtures) {
+    await writer.upsertFixture({ ...fixture, phase_id: phaseIds.get(phaseType)! });
+  }
+  for (const row of plan.standings) await writer.upsertStanding(row);
 }

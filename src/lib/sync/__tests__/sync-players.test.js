@@ -1,6 +1,6 @@
 import { readBiwengerRoundGames } from '@/features/provider/server';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { run } from '../steps/biwenger-catalog.js';
+import { run } from '../modules/biwenger-catalog/index';
 import * as client from '../../api/biwenger-client.js';
 
 // Mock biwenger-client
@@ -46,7 +46,7 @@ describe('syncPlayers', () => {
         return { rows: [], rowCount: 1 };
       }),
       connect: async () => ({
-        query: vi.fn(),
+        query: db.query,
         release: vi.fn(),
       }),
     };
@@ -54,12 +54,10 @@ describe('syncPlayers', () => {
 
   const manager = (competition) => ({
     context: { db, seasonId: '2026-27' },
-    setBiwengerCompetition: () => ({
-      raw: competition,
-      players: competition.data.data.players,
-      teams: competition.data.data.teams,
-      rounds: competition.data.rounds || [],
-    }),
+    useBiwengerCompetition: vi.fn(),
+    phase: async (_phase, run) => run(),
+    countProposed: vi.fn(),
+    countCommitted: vi.fn(),
     log: vi.fn(),
     error: vi.fn(),
   });
@@ -143,13 +141,10 @@ describe('syncPlayers', () => {
     db.query.mockImplementation(async (sql, params) => {
       const queryText = (typeof sql === 'string' ? sql : sql?.text || '').toLowerCase();
       const queryParams = params || sql?.values;
-      if (
-        queryText.includes('from "player_seasons"') ||
-        queryText.includes('from player_seasons')
-      ) {
-        expect(queryParams).toEqual(['2026-27']);
+      if (queryText.includes('from players p')) {
+        expect(queryParams).toEqual(['2026-27', [101]]);
         return {
-          rows: [{ id: 101, player_id: 101, puntos: 7, points_home: 4, points_away: 3 }],
+          rows: [{ id: 101, season: { puntos: 7, points_home: 4, points_away: 3 } }],
           rowCount: 1,
         };
       }
