@@ -14,7 +14,6 @@ on:
       POSTGRES_USER: { required: true }
       POSTGRES_PASSWORD: { required: true }
       POSTGRES_DB: { required: true }
-      POSTGRES_PORT: { required: false }
       BIWENGER_TOKEN: { required: true }
       BIWENGER_LEAGUE_ID: { required: true }
       BIWENGER_USER_ID: { required: true }
@@ -45,7 +44,8 @@ jobs:
           POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
-          POSTGRES_PORT: ${{ secrets.POSTGRES_PORT }}
+          # Session advisory locks require the Supabase session pooler.
+          POSTGRES_PORT: '5432'
           BIWENGER_TOKEN: ${{ secrets.BIWENGER_TOKEN }}
           BIWENGER_LEAGUE_ID: ${{ secrets.BIWENGER_LEAGUE_ID }}
           BIWENGER_USER_ID: ${{ secrets.BIWENGER_USER_ID }}
