@@ -1,9 +1,16 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   startDisposablePostgres,
   type DisposablePostgres,
 } from '../../../../scripts/db/disposable-postgres';
 import { acquireAdvisoryLock } from '../advisory-lock';
+
+const exec = promisify(execFile);
 
 // Creates a new loopback cluster; never reads application database credentials.
 describe.skipIf(process.env.RUN_SYNC_LOCK_DB_TESTS !== 'true')(
@@ -34,6 +41,50 @@ describe.skipIf(process.env.RUN_SYNC_LOCK_DB_TESTS !== 'true')(
         await retry.release();
       }
     });
+
+    it('returns exit code 75 for a contended CLI run and preserves the preview exit code', async () => {
+      const cwd = await mkdtemp(join(tmpdir(), 'sync-lock-cli-'));
+      const owner = await acquireAdvisoryLock(local.pool, 823744, 'owner');
+      try {
+        expect(owner.acquired).toBe(true);
+        const run = (...args: string[]) =>
+          exec(
+            process.execPath,
+            [
+              '--conditions=react-server',
+              '--import',
+              import.meta.resolve('tsx'),
+              resolve('src/lib/sync/index.ts'),
+              ...args,
+            ],
+            {
+              cwd,
+              env: {
+                NODE_ENV: 'production',
+                DATABASE_URL: local.connectionString,
+                TSX_TSCONFIG_PATH: resolve('tsconfig.json'),
+                BIWENGER_TOKEN: 'disposable-test-token',
+                BIWENGER_USER_ID: '1',
+              },
+              timeout: 7000,
+            }
+          );
+
+        await expect(run('--mode=routine')).rejects.toMatchObject({
+          code: 75,
+          stdout: expect.stringContaining('lock_unavailable'),
+        });
+        await expect(
+          run('--step=euroleague-master-data', '--preview-player-mappings')
+        ).rejects.toMatchObject({
+          code: 1,
+          stdout: expect.stringContaining('lock_unavailable'),
+        });
+      } finally {
+        await owner.release();
+        await rm(cwd, { recursive: true, force: true });
+      }
+    }, 15000);
 
     it('destroys the locked session when unlocking fails so a later worker can acquire it', async () => {
       const lock = await acquireAdvisoryLock(
