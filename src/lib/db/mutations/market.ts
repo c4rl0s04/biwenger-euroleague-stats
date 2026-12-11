@@ -1,12 +1,11 @@
-import { Pool } from 'pg';
 import { CONFIG } from '../../config';
 
-// Using a loose type for the db client to support both pg.Pool and the mock object
-export type DbClient =
-  | Pool
-  | {
-      query: (sql: string, params?: any[]) => Promise<{ rows: any[]; rowCount: number }>;
-    };
+export interface DbClient {
+  query: (
+    sql: string,
+    params?: unknown[]
+  ) => Promise<{ rows: { id?: number }[]; rowCount: number | null }>;
+}
 
 // ==========================================
 // INTERFACES
@@ -23,7 +22,7 @@ export interface InsertTransferParams {
 
 export interface InsertBidParams {
   transfer_id: number;
-  bidder_id: string; // text in schema
+  bidder_id: string | null; // text in schema
   bidder_name: string;
   amount: number;
 }
@@ -64,7 +63,7 @@ export interface MarketMutations {
   ) => Promise<{ id: number | null; created: boolean }>;
   insertBid: (params: InsertBidParams) => Promise<void>;
   insertFinance: (params: InsertFinanceParams) => Promise<boolean>;
-  insertPorra: (params: InsertPorraParams) => Promise<void>;
+  insertPorra: (params: InsertPorraParams) => Promise<boolean>;
   insertPlayerFallback: (params: InsertPlayerFallbackParams) => Promise<void>;
 }
 
@@ -106,7 +105,7 @@ export function prepareMarketMutations(
 
       // Mimic info object behavior: if row created, return ID.
       if (res.rowCount != null && res.rowCount > 0) {
-        return { id: res.rows[0].id, created: true };
+        return { id: res.rows[0].id ?? null, created: true };
       }
       return { id: null, created: false };
     },
@@ -153,8 +152,9 @@ export function prepareMarketMutations(
         ON CONFLICT(season_id, user_id, round_id) DO UPDATE SET
           result=excluded.result,
           aciertos=excluded.aciertos
+        WHERE (porras.result, porras.aciertos) IS DISTINCT FROM (excluded.result, excluded.aciertos)
       `;
-      await db.query(sql, [
+      const result = await db.query(sql, [
         seasonId,
         params.user_id,
         params.round_id,
@@ -162,6 +162,7 @@ export function prepareMarketMutations(
         params.result,
         params.aciertos,
       ]);
+      return (result.rowCount ?? 0) > 0;
     },
 
     insertPlayerFallback: async (params: InsertPlayerFallbackParams) => {

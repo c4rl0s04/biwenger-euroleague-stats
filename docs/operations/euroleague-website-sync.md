@@ -12,7 +12,7 @@ status: active
 # EuroLeague official website sync
 
 The [collector](../../scripts/euroleague/collect.ts) visits EuroLeague team rosters and player profiles
-and builds a collection keyed by official codes extracted from their URLs. The
+and builds a collection of image assets keyed by official codes extracted from their URLs. The
 [synchronizer](../../scripts/euroleague/sync.ts) validates the images and updates existing official
 records by season, provider and code. The routine API sync owns the links to the fantasy catalogue.
 
@@ -23,7 +23,7 @@ records by season, provider and code. The routine API sync owns the links to the
   `website_image` metadata allows the API to supply a portrait.
 - Team crests retain provider crop parameters. Thumbnail transforms are removed, and raster crests
   must be at least 128 × 128 pixels. SVG crests are validated as scalable images.
-- The apply step uses a transaction and the synchronization advisory locks.
+- The apply step uses a transaction and the synchronization advisory locks. It rejects a manifest when a target image has changed since comparison and skips images already saved with website provenance.
 
 ## Run locally
 

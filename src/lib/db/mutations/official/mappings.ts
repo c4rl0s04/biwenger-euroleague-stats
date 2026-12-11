@@ -55,7 +55,7 @@ export function prepareOfficialMappingMutations(db: DbClient, seasonId: string) 
     );
   };
 
-  const upsertPlayerMapping = async (mapping: OfficialPlayerMappingInput) => {
+  const upsertPlayerMapping = async (mapping: OfficialPlayerMappingInput, identityOnly = false) => {
     await db.query(
       `INSERT INTO official_player_mappings (
          season_id, player_id, provider, provider_player_code, provider_name,
@@ -66,13 +66,13 @@ export function prepareOfficialMappingMutations(db: DbClient, seasonId: string) 
          player_id=CASE
            WHEN official_player_mappings.status IN ('matched','ignored')
              THEN official_player_mappings.player_id ELSE EXCLUDED.player_id END,
-         provider_name=EXCLUDED.provider_name,
-         provider_team_code=EXCLUDED.provider_team_code,
-         image_url=CASE WHEN NULLIF(btrim(official_player_mappings.image_url), '') IS NOT NULL
+         provider_name=CASE WHEN $12 THEN official_player_mappings.provider_name ELSE EXCLUDED.provider_name END,
+         provider_team_code=CASE WHEN $12 THEN official_player_mappings.provider_team_code ELSE EXCLUDED.provider_team_code END,
+         image_url=CASE WHEN $12 OR NULLIF(btrim(official_player_mappings.image_url), '') IS NOT NULL
                           AND jsonb_typeof(official_player_mappings.raw_payload->'website_image') = 'object'
            THEN official_player_mappings.image_url
            ELSE COALESCE(NULLIF(btrim(EXCLUDED.image_url), ''),official_player_mappings.image_url) END,
-         age=COALESCE(EXCLUDED.age,official_player_mappings.age),
+         age=CASE WHEN $12 THEN official_player_mappings.age ELSE COALESCE(EXCLUDED.age,official_player_mappings.age) END,
          match_method=CASE
            WHEN official_player_mappings.status IN ('matched','ignored')
              THEN official_player_mappings.match_method ELSE EXCLUDED.match_method END,
@@ -82,11 +82,11 @@ export function prepareOfficialMappingMutations(db: DbClient, seasonId: string) 
          status=CASE
            WHEN official_player_mappings.status IN ('matched','ignored')
              THEN official_player_mappings.status ELSE EXCLUDED.status END,
-         raw_payload=COALESCE(NULLIF(EXCLUDED.raw_payload,'null'::jsonb),'{}'::jsonb) ||
+         raw_payload=CASE WHEN $12 THEN official_player_mappings.raw_payload ELSE COALESCE(NULLIF(EXCLUDED.raw_payload,'null'::jsonb),'{}'::jsonb) ||
            CASE WHEN NULLIF(btrim(official_player_mappings.image_url), '') IS NOT NULL
                      AND jsonb_typeof(official_player_mappings.raw_payload->'website_image') = 'object'
              THEN jsonb_build_object('website_image',official_player_mappings.raw_payload->'website_image')
-             ELSE '{}'::jsonb END, updated_at=NOW()`,
+             ELSE '{}'::jsonb END END, updated_at=NOW()`,
       [
         seasonId,
         mapping.playerId,
@@ -99,6 +99,7 @@ export function prepareOfficialMappingMutations(db: DbClient, seasonId: string) 
         mapping.confidence,
         mapping.status,
         jsonPayload(mapping.raw),
+        identityOnly,
       ]
     );
   };
@@ -118,6 +119,23 @@ export function prepareOfficialMappingMutations(db: DbClient, seasonId: string) 
       [imageUrl, JSON.stringify(provenance), seasonId, code]
     );
     if (result.rowCount !== 1) throw new Error(`Official player missing: ${code}`);
+  };
+
+  const updateWebsiteTeamCrest = async (
+    code: string,
+    imageUrl: string,
+    provenance: { source: string; page: string; collected_at: string; manifest: string }
+  ) => {
+    const result = await db.query(
+      `UPDATE official_team_mappings
+       SET crest_url = $1,
+           raw_payload = COALESCE(NULLIF(raw_payload, 'null'::jsonb), '{}'::jsonb) ||
+             jsonb_build_object('website_image', $2::jsonb),
+           updated_at = NOW()
+       WHERE season_id = $3 AND provider = 'euroleague_advanced' AND provider_team_code = $4`,
+      [imageUrl, JSON.stringify(provenance), seasonId, code]
+    );
+    if (result.rowCount !== 1) throw new Error(`Official team missing: ${code}`);
   };
 
   const getFantasyTeams = async () =>
@@ -200,6 +218,7 @@ export function prepareOfficialMappingMutations(db: DbClient, seasonId: string) 
     upsertTeamMapping,
     upsertPlayerMapping,
     updateWebsitePlayerPortrait,
+    updateWebsiteTeamCrest,
     getFantasyTeams,
     getFantasyPlayers,
     getTeamMappings,

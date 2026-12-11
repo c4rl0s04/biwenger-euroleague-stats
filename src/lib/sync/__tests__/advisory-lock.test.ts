@@ -127,7 +127,7 @@ describe('acquireAdvisoryLock', () => {
 
   it('releases an acquired session only once, including concurrent cleanup calls', async () => {
     const client = {
-      query: vi.fn().mockResolvedValue({ rows: [{ locked: true }] }),
+      query: vi.fn().mockResolvedValue({ rows: [{ locked: true, unlocked: true }] }),
       release: vi.fn(),
     };
     const lock = await acquireAdvisoryLock({ connect: async () => client }, 823744, 'once');

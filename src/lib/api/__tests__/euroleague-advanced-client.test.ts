@@ -4,7 +4,7 @@ import {
   mapEuroleaguePlayByPlayEvent,
   mapEuroleagueShot,
 } from '../euroleague/game.mapper';
-import { checksumPayload } from '../../sync/services/euroleague/checksum';
+import { checksumPayload } from '../../sync/modules/euroleague-games/checksum';
 import { mapEuroleagueBoxScoreRow } from '../euroleague/box-score.mapper';
 import { boxScoreRowSchema } from '../euroleague/schemas';
 import { readFileSync } from 'node:fs';
