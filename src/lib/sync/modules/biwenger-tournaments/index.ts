@@ -1,18 +1,25 @@
+import type { Pool } from 'pg';
 import { getBiwengerRunLeague } from '../../../api/biwenger-league-context';
-import { fetchRoundsLeague, fetchTournament } from '../../../api/biwenger-client';
+import { fetchRoundsLeague, fetchTournament } from './retrieve';
 import { CONFIG } from '../../../config';
-import type { SyncManager } from '../../manager';
+import type { SyncManager, SyncStepResult } from '../../manager';
 import { applyTournament, type TournamentWriterFactory } from './apply';
 import { prepareTournament } from './prepare';
+import { compareTournament } from './compare';
+import { readTournament } from '../../repositories/tournaments';
 
 interface TournamentsDependencies {
   fetchRoundsLeague?: (roundId: number) => Promise<any>;
   fetchTournament?: (tournamentId: number) => Promise<any>;
   prepareMutations?: TournamentWriterFactory;
   leagueId?: number | string;
+  readState?: typeof readTournament;
 }
 
-export async function run(manager: SyncManager, dependencies: TournamentsDependencies = {}) {
+export async function run(
+  manager: SyncManager,
+  dependencies: TournamentsDependencies = {}
+): Promise<SyncStepResult & { counts: Record<string, number> }> {
   manager.log('Starting tournament sync');
   const seasonId = manager.context.seasonId;
   if (!seasonId) {
@@ -65,24 +72,56 @@ export async function run(manager: SyncManager, dependencies: TournamentsDepende
   );
 
   let synchronized = 0;
+  let pending = 0;
+  let conflicts = 0;
   for (const tId of Array.from(tournamentIds)) {
     manager.log(`Syncing tournament ID: ${tId}`);
     try {
       const tData = await manager.phase('retrieve', () => getTournament(Number(tId)), tId);
 
-      const plan = await manager.phase(
+      const prepared = await manager.phase(
         'prepare',
         () => prepareTournament(tData.data, tId, leagueId, Math.floor(Date.now() / 1000)),
         tId
       );
-      await manager.phase(
+      const plan = await manager.phase(
+        'compare',
+        async () => {
+          if (!manager.context.db) throw new Error('Tournament sync requires a database.');
+          const state = await (dependencies.readState ?? readTournament)(
+            manager.context.db as Pool,
+            seasonId,
+            tId
+          );
+          return compareTournament(prepared, state);
+        },
+        tId
+      );
+      if (plan.issue) {
+        manager.warn(`Tournament ${tId}: ${plan.issue}`);
+        pending++;
+        continue;
+      }
+      if (
+        !plan.tournament &&
+        !plan.phases.length &&
+        !plan.fixtures.length &&
+        !plan.standings.length
+      ) {
+        continue;
+      }
+      const applied = await manager.phase(
         'apply',
         () => applyTournament(manager.context.db, seasonId, plan, dependencies.prepareMutations),
         tId
       );
+      if (!applied) {
+        conflicts++;
+        continue;
+      }
       manager.countCommitted('tournaments');
 
-      manager.log(`Synced ${plan.tournament.name}`);
+      manager.log(`Synced ${prepared.tournament.name}`);
       synchronized++;
     } catch (e) {
       throw new Error(`Failed to synchronize tournament ${tId}.`, { cause: e });
@@ -90,8 +129,14 @@ export async function run(manager: SyncManager, dependencies: TournamentsDepende
   }
 
   return {
-    status: 'updated' as const,
+    status: conflicts
+      ? ('conflict' as const)
+      : pending
+        ? ('pending' as const)
+        : synchronized
+          ? ('updated' as const)
+          : ('unchanged' as const),
     summary: 'Biwenger tournaments synchronized.',
-    counts: { tournaments: synchronized },
+    counts: { tournaments: synchronized, pending, conflicts },
   };
 }

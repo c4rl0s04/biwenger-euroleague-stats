@@ -160,6 +160,7 @@ describe('Biwenger Tournaments Service', () => {
         fetchRoundsLeague: mockFetchRoundsLeague,
         fetchTournament: mockFetchTournament,
         prepareMutations: () => mockMutations,
+        readState: async () => ({ tournament: null, phases: [], fixtures: [], standings: [] }),
         leagueId: 9999,
       });
 

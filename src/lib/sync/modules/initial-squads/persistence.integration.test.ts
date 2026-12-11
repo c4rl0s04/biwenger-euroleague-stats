@@ -7,6 +7,11 @@ import { runMigrations } from '../../../../../scripts/db/migrate';
 import { readInitialSquads, replaceInitialSquads } from '../../../db/mutations/initial-squads';
 import { replaceLineupSnapshot } from '../../../db/mutations/lineups';
 
+import { applyTournament } from '../biwenger-tournaments/apply';
+import { compareTournament } from '../biwenger-tournaments/compare';
+import { prepareTournament } from '../biwenger-tournaments/prepare';
+import { readTournament } from '../../repositories/tournaments';
+
 describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
   'sync module PostgreSQL writes',
   () => {
@@ -47,6 +52,48 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
       expect(await apply([{ ...prior[0], price: 100 }])).toBe(true);
       expect(await readInitialSquads(local.pool, season)).toEqual([{ ...prior[0], price: 100 }]);
       expect(await readInitialSquads(local.pool, historical)).toEqual([{ ...prior[0], price: 25 }]);
+    });
+
+    it('persists distinct tournament phases and updates ungrouped standings on replay', async () => {
+      const fixture = {
+        id: 41,
+        name: 'Two phases',
+        phases: [
+          { type: 'league', groups: [{ standings: [{ team: { id: 791 }, points: 2 }] }] },
+          { type: 'final' },
+        ],
+        rounds: [
+          { type: 'league', fixtures: [{ id: 1 }] },
+          { type: 'final', fixtures: [{ id: 2 }] },
+        ],
+      };
+      const readState = () => readTournament(local.pool, season, fixture.id);
+      const propose = async () =>
+        compareTournament(prepareTournament(fixture, fixture.id, 1, 123), await readState());
+
+      expect(await applyTournament(local.pool, season, await propose())).toBe(true);
+      const saved = await readState();
+      expect(saved.phases).toEqual([
+        expect.objectContaining({ type: 'league', order_index: 0 }),
+        expect.objectContaining({ type: 'final', order_index: 1 }),
+      ]);
+      expect(saved.fixtures.map((row) => row.phase_id)).toEqual(
+        saved.phases.map((phase) => phase.id)
+      );
+      expect(await propose()).toMatchObject({
+        tournament: null,
+        phases: [],
+        fixtures: [],
+        standings: [],
+      });
+
+      fixture.phases[0].groups![0].standings[0].points = 5;
+      const proposal = await propose();
+      expect(await applyTournament(local.pool, season, proposal)).toBe(true);
+      expect(await applyTournament(local.pool, season, proposal)).toBe(false);
+      expect((await readState()).standings).toEqual([
+        expect.objectContaining({ phase_name: 'league', group_name: null, points: 5 }),
+      ]);
     });
 
     it('keeps lineup and results atomic and preserves an inactive historical membership', async () => {

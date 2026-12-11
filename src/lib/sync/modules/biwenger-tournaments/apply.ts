@@ -5,7 +5,8 @@ import {
 } from '../../../db/mutations/tournaments';
 import { inTransaction } from '../../../db/transaction';
 import type { SyncExecutionContext } from '../../context';
-import type { prepareTournament } from './prepare';
+import { readTournament } from '../../repositories/tournaments';
+import type { compareTournament } from './compare';
 
 export type TournamentWriterFactory = (
   db: unknown,
@@ -15,28 +16,35 @@ export type TournamentWriterFactory = (
 export async function applyTournament(
   db: SyncExecutionContext['db'],
   seasonId: string,
-  plan: ReturnType<typeof prepareTournament>,
+  plan: ReturnType<typeof compareTournament>,
   createWriter?: TournamentWriterFactory
 ) {
   if (createWriter) {
     await persistTournament(createWriter(db, { seasonId }), plan);
-    return;
+    return true;
   }
   if (!db || 'release' in db) throw new Error('Tournament sync requires a pool.');
-  await inTransaction(db as Pool, (client) =>
-    persistTournament(prepareTournamentMutations(client, { seasonId }), plan)
-  );
+  return inTransaction(db as Pool, async (client) => {
+    await client.query(
+      'LOCK TABLE tournaments, tournament_phases, tournament_fixtures, tournament_standings IN SHARE ROW EXCLUSIVE MODE'
+    );
+    const current = await readTournament(client, seasonId, plan.id);
+    if (JSON.stringify(current) !== JSON.stringify(plan.expected)) return false;
+    await persistTournament(prepareTournamentMutations(client, { seasonId }), plan);
+    return true;
+  });
 }
 
 async function persistTournament(
   writer: TournamentMutations,
-  plan: ReturnType<typeof prepareTournament>
+  plan: ReturnType<typeof compareTournament>
 ) {
-  await writer.upsertTournament(plan.tournament);
-  const phaseIds = new Map<string, number>();
-  for (const phase of plan.phasesList) {
+  if (plan.tournament) await writer.upsertTournament(plan.tournament);
+  const phaseIds = new Map(plan.activePhaseIds);
+  for (const phase of plan.phases) {
     const id = await writer.upsertPhase({
-      tournament_id: plan.tournament.id,
+      tournament_id: plan.id,
+      ...(phase.id === undefined ? {} : { id: phase.id }),
       name: phase.name,
       type: phase.type,
       order_index: phase.order,

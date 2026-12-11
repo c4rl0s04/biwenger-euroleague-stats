@@ -61,29 +61,24 @@ export function prepareTournament(data: any, id: number, leagueId: number, times
     updated_at: timestamp,
   };
 
-  if (Array.isArray(data.rounds)) {
-    const foundPhaseTypes = new Set<string>();
-
-    if (data.phases) {
-      if (Array.isArray(data.phases)) {
-        data.phases.forEach((p: any) => {
-          foundPhaseTypes.add(p.type);
-          phasesList.push({ type: p.type, name: p.name || p.type, order: 0 });
-        });
-      } else if (typeof data.phases === 'object') {
-        Object.keys(data.phases).forEach((key) => {
-          const p = data.phases[key];
-          foundPhaseTypes.add(key);
-          phasesList.push({ type: key, name: p.name || key, order: 0 });
-        });
-      }
+  const explicitPhases = Array.isArray(data.phases)
+    ? data.phases.map((phase: any) => [phase.type, phase] as const)
+    : Object.entries(data.phases ?? {});
+  const foundPhaseTypes = new Set<string>();
+  for (const [type, phase] of explicitPhases) {
+    if (typeof type !== 'string' || !type || !phase || foundPhaseTypes.has(type)) {
+      throw new Error(`Invalid or duplicate Biwenger tournament ${id} phase: ${type}.`);
     }
+    foundPhaseTypes.add(type);
+    phasesList.push({ type, name: phase.name || type, order: phasesList.length });
+  }
 
+  if (Array.isArray(data.rounds)) {
     for (const round of data.rounds) {
       if (!round.type || foundPhaseTypes.has(round.type)) continue;
       foundPhaseTypes.add(round.type);
       const name = round.type.charAt(0).toUpperCase() + round.type.slice(1);
-      phasesList.push({ type: round.type, name, order: round.index || 0 });
+      phasesList.push({ type: round.type, name, order: phasesList.length });
     }
 
     for (const round of data.rounds) {
@@ -117,12 +112,8 @@ export function prepareTournament(data: any, id: number, leagueId: number, times
     }
   }
 
-  if (data.phases && typeof data.phases === 'object') {
-    const phaseKeys = Object.keys(data.phases);
-
-    for (const pKey of phaseKeys) {
-      const phaseObj = data.phases[pKey];
-
+  {
+    for (const [pKey, phaseObj] of explicitPhases) {
       if (phaseObj && phaseObj.groups && Array.isArray(phaseObj.groups)) {
         for (const group of phaseObj.groups) {
           const groupName = group.name || null;

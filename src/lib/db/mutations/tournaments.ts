@@ -35,6 +35,7 @@ export interface UpsertPhaseParams {
   name: string;
   type: string;
   order_index: number;
+  id?: number;
 }
 
 export interface UpsertFixtureParams {
@@ -97,7 +98,16 @@ export function prepareTournamentMutations(
     },
 
     upsertPhase: async (phase: UpsertPhaseParams): Promise<number> => {
-      const { tournament_id, name, type, order_index } = phase;
+      const { tournament_id, name, type, order_index, id } = phase;
+      if (id !== undefined) {
+        const updated = await db.query(
+          `UPDATE tournament_phases SET name = $4, type = $5, order_index = $6
+           WHERE season_id = $1 AND tournament_id = $2 AND id = $3 RETURNING id`,
+          [seasonId, tournament_id, id, name, type, order_index]
+        );
+        if (!updated.rows.length) throw new Error(`Tournament phase ${id} no longer exists.`);
+        return id;
+      }
 
       // Note: We don't have a stable ID from API for phases usually,
       // but we have a unique constraint on (season_id, tournament_id, order_index).
@@ -189,11 +199,22 @@ export function prepareTournamentMutations(
 
       await db.query(
         `
-        INSERT INTO tournament_standings (
-          season_id, tournament_id, phase_name, group_name, user_id,
-          position, points, won, lost, drawn, scored, against
+        WITH existing AS (
+          SELECT id FROM tournament_standings
+          WHERE season_id = $1 AND tournament_id = $2
+            AND phase_name IS NOT DISTINCT FROM $3
+            AND group_name IS NOT DISTINCT FROM $4
+            AND user_id IS NOT DISTINCT FROM $5
+        ), updated AS (
+          UPDATE tournament_standings
+          SET position = $6, points = $7, won = $8, lost = $9, drawn = $10, scored = $11, against = $12
+          WHERE id = (SELECT id FROM existing)
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        INSERT INTO tournament_standings (
+          season_id, tournament_id, phase_name, group_name, user_id, position, points, won, lost, drawn, scored, against
+        )
+        SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
+        WHERE NOT EXISTS (SELECT 1 FROM existing)
         ON CONFLICT(season_id, tournament_id, phase_name, group_name, user_id) DO UPDATE SET
           position = EXCLUDED.position,
           points = EXCLUDED.points,
