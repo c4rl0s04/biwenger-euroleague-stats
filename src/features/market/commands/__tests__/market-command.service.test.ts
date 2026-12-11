@@ -204,13 +204,10 @@ describe('Market Command Service', () => {
   describe('acceptOffer', () => {
     const query = vi.fn();
     const command = vi.fn();
+    const pendingOffer = { id: 555, requestedPlayers: [888], status: 'waiting', to: { id: '42' } };
+    const account = { id: 42, players: [{ id: 888 }], offers: [pendingOffer, null] };
     beforeEach(() => {
-      query.mockReset().mockResolvedValueOnce({
-        data: {
-          players: [{ id: 888 }],
-          offers: [{ id: 555, requestedPlayers: [888], status: 'waiting' }],
-        },
-      });
+      query.mockReset().mockResolvedValueOnce({ data: account });
       command.mockReset().mockResolvedValue({ status: 200 });
       mockExecuteUserProviderCommand.mockImplementation(async (actor, operation, run) => {
         expect(actor).toBe('user-1');
@@ -248,6 +245,22 @@ describe('Market Command Service', () => {
       ).rejects.toBeInstanceOf(MarketCommandValidationError);
       expect(command).not.toHaveBeenCalled();
       expect(repository.clearConfirmedPlayerOwner).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['missing status', { status: undefined }],
+      ['closed offer', { status: 'accepted' }],
+      ['wrong recipient', { to: { id: 43 } }],
+      ['missing recipient', { to: null }],
+      ['multiple players', { requestedPlayers: [888, 889] }],
+    ])('does not send an acceptance for %s', async (_label, fields) => {
+      query.mockReset().mockResolvedValueOnce({
+        data: { ...account, offers: [{ ...pendingOffer, ...fields }] },
+      });
+      await expect(service.acceptOffer('user-1', { offerId: 555 })).rejects.toBeInstanceOf(
+        MarketCommandValidationError
+      );
+      expect(command).not.toHaveBeenCalled();
     });
 
     it.each(['still-owned', 'failed-read', 'incomplete-read'])(

@@ -9,14 +9,12 @@ const id = z
   .transform(Number)
   .pipe(z.number().int().positive());
 const squad = z.object({ players: z.array(z.object({ id })) });
-const offers = z.object({
-  offers: z.array(
-    z.object({
-      id,
-      requestedPlayers: z.array(id).nullish(),
-      status: z.string().optional(),
-    })
-  ),
+const accountOffers = squad.extend({ id, offers: z.array(z.unknown()) });
+const offerIdentity = z.object({ id });
+const pendingOffer = offerIdentity.extend({
+  requestedPlayers: z.array(id).nonempty(),
+  status: z.literal('waiting'),
+  to: z.object({ id }),
 });
 
 async function readAccount(
@@ -37,23 +35,37 @@ export async function resolveOfferedPlayer(
   offerId: number,
   requestedPlayerId?: number
 ) {
-  const account = await readAccount(client, context, 'players(id),offers');
-  const { players } = squad.parse(account);
-  const candidates = offers.parse(account).offers.filter((offer) => offer.id === offerId);
-  const offer = candidates[0];
-  const requested = offer?.requestedPlayers;
+  const response = await readAccount(client, context, 'id,players(id),offers');
+  const account = accountOffers.safeParse(response);
+  if (!account.success) {
+    throw new MarketCommandValidationError(
+      'Biwenger no ha podido confirmar los datos de la oferta.'
+    );
+  }
+  const candidates = account.data.offers.filter(
+    (offer) => offerIdentity.safeParse(offer).data?.id === offerId
+  );
+  const offer = pendingOffer.safeParse(candidates[0]);
+  if (candidates.length !== 1 || !offer.success || offer.data.to.id !== account.data.id) {
+    throw new MarketCommandValidationError(
+      'Biwenger no ha confirmado una oferta pendiente para tu cuenta.'
+    );
+  }
+  const [playerId, ...otherPlayers] = offer.data.requestedPlayers;
+  if (otherPlayers.length > 0) {
+    throw new MarketCommandValidationError(
+      'Acepta las ofertas de varios jugadores desde Biwenger.'
+    );
+  }
   if (
-    candidates.length !== 1 ||
-    (offer.status !== undefined && offer.status !== 'waiting') ||
-    requested?.length !== 1 ||
-    (requestedPlayerId !== undefined && requested[0] !== requestedPlayerId) ||
-    !players.some(({ id: ownedId }) => ownedId === requested[0])
+    (requestedPlayerId !== undefined && playerId !== requestedPlayerId) ||
+    !account.data.players.some(({ id: ownedId }) => ownedId === playerId)
   ) {
     throw new MarketCommandValidationError(
       'La oferta no coincide con tu plantilla actual en Biwenger.'
     );
   }
-  return requested[0];
+  return playerId;
 }
 
 export async function hasPlayerLeftSquad(
