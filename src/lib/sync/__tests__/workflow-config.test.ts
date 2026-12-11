@@ -16,7 +16,6 @@ const providerSecrets = [
   'POSTGRES_USER',
   'POSTGRES_PASSWORD',
   'POSTGRES_DB',
-  'POSTGRES_PORT',
   'BIWENGER_TOKEN',
   'BIWENGER_LEAGUE_ID',
   'BIWENGER_USER_ID',
@@ -42,6 +41,7 @@ describe('data sync workflows', () => {
       for (const key of providerSecrets) {
         expect(source).toMatch(new RegExp(`${key}: .*secrets[.]${key}`));
       }
+      expect(source).not.toContain('POSTGRES_PORT:');
       expect(source).not.toContain('secrets: inherit');
     }
   );
@@ -51,6 +51,8 @@ describe('data sync workflows', () => {
     expect(shared).toContain('workflow_call:');
     expect(shared).not.toContain('workflow_dispatch:');
     expect(shared).not.toContain('schedule:');
+    expect(shared).toContain("POSTGRES_PORT: '5432'");
+    expect(shared).not.toContain('secrets.POSTGRES_PORT');
     for (const key of [
       'SEASON_ID',
       'SEASON_NAME',

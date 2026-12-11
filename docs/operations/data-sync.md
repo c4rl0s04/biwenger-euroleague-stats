@@ -52,6 +52,9 @@ accidentally enabling sync for a frozen season.
 
 Run the same pipeline locally through `npm run sync`. The three GitHub Actions entry points share
 [one job](../../.github/workflows/sync-data-job.yml) for setup, season validation, and execution.
+That job uses the [Supabase session pooler](https://supabase.com/docs/guides/database/connecting-to-postgres#shared-pooler-session-mode)
+on port `5432` so PostgreSQL keeps the advisory lock on the same connection throughout the run.
+This setting is scoped to the shared job. Other workflows may still use the repository port secret.
 
 | Mode      | Local command                      | GitHub Actions entry | Purpose                                                                                 |
 | --------- | ---------------------------------- | -------------------- | --------------------------------------------------------------------------------------- |
