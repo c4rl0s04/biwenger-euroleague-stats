@@ -91,7 +91,7 @@ The declarative pipeline is:
 |    11 | `biwenger-squads`         | Biwenger            | current `player_seasons.owner_id`                                                                 | routine, bootstrap |
 |    12 | `biwenger-market`         | Biwenger            | current-day `market_listings` snapshot                                                            | routine, bootstrap |
 |    13 | `biwenger-tournaments`    | Biwenger            | tournaments, phases, fixtures, and standings                                                      | routine, bootstrap |
-|    14 | `initial-squads`          | Database            | `initial_squads`                                                                                  | bootstrap          |
+|    14 | `initial-squads`          | Database            | `initial_squads`, `sync_meta` coverage digest                                                     | bootstrap          |
 |    15 | `user-colors`             | Database            | `user_seasons.color_index`                                                                        | bootstrap          |
 
 `euroleague-postseason` stores every official game with its phase (`RS`, `PI`, `PO`, `FF`) and
@@ -151,11 +151,12 @@ codes and checks the target state again when applying it.
 
 ### Diagnostic results
 
-- `retrieve` covers provider calls. `prepare` covers input normalization and validation.
-  `compare` covers saved-state reads and decisions. `apply` covers mutations.
+- `retrieve` loads provider data or source rows for a derived step. `prepare` validates and
+  normalizes it. The orchestrator loads a saved projection and calls the pure `compare` function.
+  `apply` checks the expected saved state and commits through the owning mutation.
 - `Sync phase` records carry a run ID, season, mode, step, elapsed time and the game, player,
   round or page identifier where available. `Sync outcome` records include the decision,
-  counters and any reason. A failed step can also list units committed before the failure.
+  proposal and commit counts and any reason. A failed step can also list units committed before the failure.
 - `pending` marks unavailable or unresolved data. `blocked` identifies an unavailable
   prerequisite. `conflict` requires a new comparison with stored state. `no_work` means
   there were no eligible changes to process, and `unchanged` means the saved values matched.

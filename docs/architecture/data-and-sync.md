@@ -103,6 +103,33 @@ mutations under [`src/lib/db/mutations/official`](../../src/lib/db/mutations/off
 XML/API implementation is preserved in the `archive/euroleague-legacy-2025-26` Git tag rather than
 remaining on the active execution path.
 
+## Synchronization module boundaries
+
+Each step under `src/lib/sync/modules` follows the same contract. The step's `index.ts` resolves
+the scope and coordinates the work. `retrieve.ts` loads provider data or inputs for derived
+steps. `prepare.ts` validates the source and computes normalized values in memory. The index
+loads saved projections from `src/lib/sync/repositories` and passes them to the pure
+`compare.ts`. `apply.ts` invokes the owning mutations in `src/lib/db/mutations`. The write
+transaction checks the saved state the proposal relies on and reports a conflict when it has
+changed. Provider calls finish before a write transaction opens.
+
+[`pipeline.ts`](../../src/lib/sync/pipeline.ts) specifies ordered dependencies and how isolated
+steps satisfy each prerequisite. An independent step may proceed after another step fails.
+The phase log identifies the unit and the failed phase. The outcome log includes proposal and
+commit counts, with the IDs of committed units where the step writes in batches. A run can
+complete with pending records or blocked steps. Inspect its step outcomes to distinguish those
+from a completed refresh with no changes.
+
+Initial roster publication requires complete season board and ownership coverage and opening
+prices for the calculated roster. A successful bootstrap saves the input digest in `sync_meta`.
+An isolated run can reuse that evidence while the inputs are identical. Incomplete or stale
+coverage preserves the saved roster.
+
+The separate [website image importer](../../scripts/euroleague/sync.ts) uses the same phases
+under `scripts/euroleague/import`. Its manifest is compared by season and official code, and
+its transaction updates only images and their provenance. The schedule for the importer is
+independent of the numeric sync steps.
+
 ## Invariants
 
 - Mutating sync runs target one configured season and reject missing, unknown, non-active, or
