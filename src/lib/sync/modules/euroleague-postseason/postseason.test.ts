@@ -2,14 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { syncOfficialPostseason } from './service';
 import { fixtureManager, fixtureProvider, reportRows, scheduleRows } from './fixtures';
 
-function fakeDb(pendingGameCodes: number[] = []) {
-  return {
-    query: vi.fn(async (sql: string) =>
-      sql.trim().startsWith('SELECT')
-        ? { rows: pendingGameCodes.map((game_code) => ({ game_code })), rowCount: 0 }
-        : { rows: [], rowCount: 1 }
-    ),
+function fakeDb() {
+  const db = {
+    query: vi.fn(async (sql: string) => ({
+      rows: [],
+      rowCount: sql.trim().startsWith('SELECT') ? 0 : 1,
+    })),
+    connect: async () => ({ query: db.query, release: vi.fn() }),
   };
+  return db;
 }
 
 describe('syncOfficialPostseason', () => {
@@ -40,22 +41,26 @@ describe('syncOfficialPostseason', () => {
   it('rejects a report whose teams do not match the schedule', async () => {
     const { provider } = fixtureProvider();
     const original = reportRows.find((row) => row.Gamecode === 406)!;
-    vi.spyOn(provider, 'getGameReport').mockResolvedValue({
-      gameCode: 406,
-      roundNumber: 47,
-      phase: 'FF',
-      homeTeamCode: String(original['road.club.code']),
-      awayTeamCode: String(original['local.club.code']),
-      homeScore: 1,
-      awayScore: 2,
-      scheduledAt: null,
-      isPlayed: true,
-      homeCrestUrl: null,
-      awayCrestUrl: null,
-      raw: {},
-    });
+    vi.spyOn(provider, 'getGameReport').mockImplementation(async (_season, gameCode) =>
+      gameCode === 406
+        ? {
+            gameCode: 406,
+            roundNumber: 47,
+            phase: 'FF',
+            homeTeamCode: String(original['road.club.code']),
+            awayTeamCode: String(original['local.club.code']),
+            homeScore: 1,
+            awayScore: 2,
+            scheduledAt: null,
+            isPlayed: true,
+            homeCrestUrl: null,
+            awayCrestUrl: null,
+            raw: {},
+          }
+        : null
+    );
 
-    await expect(syncOfficialPostseason(fixtureManager(fakeDb([406]), provider))).rejects.toThrow(
+    await expect(syncOfficialPostseason(fixtureManager(fakeDb(), provider))).rejects.toThrow(
       /406 report teams do not match/
     );
   });
@@ -63,11 +68,11 @@ describe('syncOfficialPostseason', () => {
   it('counts reports without a final score as unavailable', async () => {
     const { provider } = fixtureProvider();
     vi.spyOn(provider, 'getGameReport').mockResolvedValue(null);
-    const db = fakeDb([404]);
+    const db = fakeDb();
 
     const counts = await syncOfficialPostseason(fixtureManager(db, provider));
 
-    expect(counts).toMatchObject({ scored: 0, unavailable: 1 });
+    expect(counts).toMatchObject({ scored: 0, unavailable: 22 });
     expect(db.query.mock.calls.some(([sql]) => String(sql).includes('SET home_score'))).toBe(false);
   });
 });

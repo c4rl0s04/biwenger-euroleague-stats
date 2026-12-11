@@ -1,39 +1,34 @@
+import type { Pool } from 'pg';
 import { getBiwengerRunLeague } from '../../../api/biwenger-league-context';
-import { readBiwengerBoardPage } from '../../../api/biwenger-board';
-import { interpretBoardTransfer } from '../../../api/biwenger-board-transfer';
-import { saveBoardTransfer } from '../../../db/mutations/board-transfer';
-import { biwengerFetch } from '../../../api/biwenger-client';
 import { CONFIG } from '../../../config';
-import { prepareMarketMutations } from '../../../db/mutations/market';
-import { prepareBoardPayments, prepareBoardPredictions } from './prepare';
 import type { SyncManager } from '../../manager';
+import {
+  readBoardPayments,
+  readBoardPredictions,
+  readBoardTransfer,
+} from '../../repositories/board-events';
 import { getSeasonActiveUserNames, getSeasonStartDate } from '../../repositories/sync-queries';
+import { applyBoardPayments, applyBoardPredictions, saveBoardTransfer } from './apply';
+import { comparePayments, comparePredictions, predictionKey } from './compare';
+import {
+  interpretBoardTransfer,
+  prepareBoardPage,
+  prepareBoardPayments,
+  prepareBoardPredictions,
+} from './prepare';
+import { defaultBoardDependencies, retrieveBoardPage, type BoardDependencies } from './retrieve';
 
-export interface BoardDependencies {
-  fetch: typeof biwengerFetch;
-  leagueId?: string;
-}
-
-export const defaultBoardDependencies: BoardDependencies = {
-  fetch: biwengerFetch,
-};
+export { defaultBoardDependencies, type BoardDependencies } from './retrieve';
 
 export interface BiwengerBoardSyncResult {
   summary: string;
-  status: 'updated' | 'pending' | 'no_work';
+  status: 'updated' | 'pending' | 'no_work' | 'unchanged' | 'conflict';
   counts: {
     transfers: number;
     pools: number;
     finances: number;
+    conflicts: number;
   };
-}
-
-interface TransferProcessingContext {
-  playersList: Record<string, any>;
-  teamNames: Set<string>;
-  validUserNames: Set<string>;
-  onMissingPlayer: () => void;
-  onSkippedActor: () => void;
 }
 
 export async function syncBiwengerBoard(
@@ -42,7 +37,8 @@ export async function syncBiwengerBoard(
 ): Promise<BiwengerBoardSyncResult> {
   const db = manager.context.db;
   const seasonId = manager.context.seasonId;
-  if (!db) throw new Error('Board ingestion requires a database connection.');
+  if (!db || 'release' in db) throw new Error('Board ingestion requires a database pool.');
+  const pool = db as Pool;
   if (!seasonId) throw new Error('Canonical sync season was not resolved before board ingestion.');
   const startsAt = await getSeasonStartDate(seasonId, db);
   const seasonStart = startsAt ? Date.parse(`${startsAt}T00:00:00Z`) : NaN;
@@ -59,7 +55,6 @@ export async function syncBiwengerBoard(
   const playersList = snapshot.players;
   const teams = snapshot.teams;
 
-  const mutations = prepareMarketMutations(db as any, { seasonId });
   const validUserNames = await manager.phase('compare', () =>
     getSeasonActiveUserNames(seasonId, db)
   );
@@ -71,6 +66,9 @@ export async function syncBiwengerBoard(
   let totalTransfers = 0;
   let totalPorras = 0;
   let totalFinances = 0;
+  let eligible = 0;
+  let conflicts = 0;
+  const seenPredictions = new Set<string>();
   let transfersWithMissingPlayer = 0;
   let skippedInvalidActorTransfers = 0;
   const teamNames = new Set(Object.values(teams).map((team: any) => team.name));
@@ -80,42 +78,22 @@ export async function syncBiwengerBoard(
     throw new Error('BIWENGER_LEAGUE_ID is not defined in .env');
   }
 
-  const transferCtx: TransferProcessingContext = {
-    playersList,
-    teamNames,
-    validUserNames,
-    onMissingPlayer: () => {
-      transfersWithMissingPlayer++;
-    },
-    onSkippedActor: () => {
-      skippedInvalidActorTransfers++;
-    },
-  };
+  const transferCtx = { playersList, teamNames, validUserNames };
 
   while (moreTransfers) {
     manager.log(`Fetching batch (offset: ${offset})`);
-    const { data: items } = await manager.phase(
+    const page = await manager.phase(
       'retrieve',
-      () =>
-        readBiwengerBoardPage(dependencies.fetch, leagueId, offset, limit, {
-          skipVersionCheck: true,
-        }),
+      () => retrieveBoardPage(dependencies, leagueId, offset, limit),
+      offset
+    );
+    const { events, reachedCutoff, received } = await manager.phase(
+      'prepare',
+      () => prepareBoardPage(page, cutoffDate),
       offset
     );
 
-    if (!items || items.length === 0) {
-      moreTransfers = false;
-      break;
-    }
-
-    let reachedCutoff = false;
-    for (const t of items) {
-      const itemDate = new Date(t.date * 1000);
-      if (itemDate < cutoffDate) {
-        reachedCutoff = true;
-        break;
-      }
-
+    for (const t of events) {
       if (
         ![
           'transfer',
@@ -126,12 +104,14 @@ export async function syncBiwengerBoard(
           'adminTransfer',
           'loan',
         ].includes(t.type)
-      ) {
+      )
+        continue;
+      if (!t.content && t.type !== 'loan') {
+        if (['transfer', 'market', 'playerMovements'].includes(t.type))
+          skippedInvalidActorTransfers++;
         continue;
       }
-
-      if (!t.content && t.type !== 'loan') continue;
-
+      eligible++;
       if (t.type === 'roundFinished' || t.type === 'adminTransfer' || t.type === 'loan') {
         const date = new Date(t.date * 1000).toISOString();
         const kind = t.type;
@@ -140,19 +120,23 @@ export async function syncBiwengerBoard(
           () => prepareBoardPayments(kind, t.content, date),
           t.date
         );
-        if (rows.length)
-          await manager.phase(
-            'apply',
-            async () => {
-              for (const row of rows) {
-                if (await mutations.insertFinance(row)) {
-                  totalFinances++;
-                  manager.countCommitted('finances');
-                }
-              }
-            },
+        if (rows.length) {
+          const pending = await manager.phase(
+            'compare',
+            async () => comparePayments(rows, await readBoardPayments(pool, seasonId, date)),
             t.date
           );
+          manager.countProposed('finances', pending.length);
+          if (pending.length) {
+            const committed = await manager.phase(
+              'apply',
+              () => applyBoardPayments(pool, seasonId, pending),
+              t.date
+            );
+            if (committed) manager.countCommitted('finances', committed, t.date);
+            totalFinances += committed;
+          }
+        }
         continue;
       }
 
@@ -162,18 +146,36 @@ export async function syncBiwengerBoard(
           () => prepareBoardPredictions(t.content, (round) => manager.resolveRoundId(round)),
           t.date
         );
-        if (rows.length)
-          await manager.phase(
-            'apply',
-            async () => {
-              for (const row of rows) {
-                await mutations.insertPorra(row);
-                totalPorras++;
-                manager.countCommitted('predictions');
-              }
-            },
+        const latest = rows.filter((row) => !seenPredictions.has(predictionKey(row)));
+        latest.forEach((row) => seenPredictions.add(predictionKey(row)));
+        if (latest.length) {
+          const pending = await manager.phase(
+            'compare',
+            async () =>
+              comparePredictions(
+                latest,
+                await readBoardPredictions(
+                  pool,
+                  seasonId,
+                  latest.map((row) => row.round_id)
+                )
+              ),
             t.date
           );
+          manager.countProposed('predictions', pending.length);
+          if (pending.length) {
+            const committed = await manager.phase(
+              'apply',
+              () => applyBoardPredictions(pool, seasonId, pending),
+              t.date
+            );
+            if (committed === null) conflicts++;
+            else if (committed > 0) {
+              manager.countCommitted('predictions', committed, t.date);
+              totalPorras += committed;
+            }
+          }
+        }
         continue;
       }
 
@@ -186,21 +188,30 @@ export async function syncBiwengerBoard(
             () => interpretBoardTransfer(content, timestamp, date, transferCtx),
             timestamp
           );
-          if (entry.kind === 'invalid-actor') transferCtx.onSkippedActor();
+          if (entry.kind === 'invalid-actor') skippedInvalidActorTransfers++;
           if (entry.kind !== 'transfer') continue;
-          if (entry.missingPlayer) transferCtx.onMissingPlayer();
-          if ('release' in db) throw new Error('Board sync requires a pool.');
-          await manager.phase('apply', () => saveBoardTransfer(entry, db, seasonId), timestamp);
-          manager.countCommitted('transfers');
-          totalTransfers++;
+          if (entry.missingPlayer) transfersWithMissingPlayer++;
+          const stored = await manager.phase(
+            'compare',
+            () => readBoardTransfer(pool, seasonId, entry.transfer),
+            timestamp
+          );
+          if (!stored) manager.countProposed('transfers', 1);
+          if (stored) continue;
+          if (
+            await manager.phase('apply', () => saveBoardTransfer(entry, db, seasonId), timestamp)
+          ) {
+            manager.countCommitted('transfers', 1, `${timestamp}:${entry.transfer.player_id}`);
+            totalTransfers++;
+          }
         }
-      }
+      } else skippedInvalidActorTransfers++;
     }
 
     if (reachedCutoff) {
       manager.log(`Reached board cutoff ${cutoffDate.toISOString()}; stopping history fetch`);
       moreTransfers = false;
-    } else if (items.length < limit) {
+    } else if (received < limit) {
       moreTransfers = false;
     } else {
       offset += limit;
@@ -210,7 +221,7 @@ export async function syncBiwengerBoard(
   if (transfersWithMissingPlayer > 0) {
     (manager.warn || manager.log).call(
       manager,
-      `Inserted ${transfersWithMissingPlayer} transfers with players missing from playersList`
+      `Found ${transfersWithMissingPlayer} transfer(s) for players absent from the Biwenger catalogue`
     );
   }
 
@@ -221,15 +232,21 @@ export async function syncBiwengerBoard(
     );
   }
 
+  if (cutoffDate.valueOf() === seasonStart && !skippedInvalidActorTransfers) {
+    manager.context.fullBoardSeason = seasonId;
+  }
   return {
-    status:
-      skippedInvalidActorTransfers || transfersWithMissingPlayer
+    status: conflicts
+      ? 'conflict'
+      : skippedInvalidActorTransfers || transfersWithMissingPlayer
         ? 'pending'
         : totalTransfers || totalPorras || totalFinances
           ? 'updated'
-          : 'no_work',
+          : eligible
+            ? 'unchanged'
+            : 'no_work',
     summary: 'Biwenger board history synchronized in a single pagination pass.',
-    counts: { transfers: totalTransfers, pools: totalPorras, finances: totalFinances },
+    counts: { transfers: totalTransfers, pools: totalPorras, finances: totalFinances, conflicts },
   };
 }
 

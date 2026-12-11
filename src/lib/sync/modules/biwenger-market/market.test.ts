@@ -25,6 +25,7 @@ describe('Biwenger Market Service', () => {
         seasonId: '2025-26',
       },
       phase: async (_phase: string, run: () => unknown) => run(),
+      countProposed: vi.fn(),
       countCommitted: vi.fn(),
       log: vi.fn(),
     } as unknown as SyncManager;

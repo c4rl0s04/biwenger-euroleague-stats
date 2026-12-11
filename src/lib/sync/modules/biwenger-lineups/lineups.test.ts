@@ -6,6 +6,7 @@ describe('Biwenger Lineups Service', () => {
     const manager: any = {
       context: { db: {}, seasonId: '2025-26' },
       phase: async (_phase: string, run: () => unknown) => run(),
+      countProposed: vi.fn(),
       countCommitted: vi.fn(),
       log: vi.fn(),
     };
@@ -29,6 +30,7 @@ describe('Biwenger Lineups Service', () => {
     const manager: any = {
       context: { db: {}, seasonId: '2025-26' },
       phase: async (_phase: string, run: () => unknown) => run(),
+      countProposed: vi.fn(),
       countCommitted: vi.fn(),
       log: vi.fn(),
       resolveRoundId: vi.fn((r) => r.id),
@@ -65,6 +67,7 @@ describe('Biwenger Lineups Service', () => {
           for (const row of rows) await mockUpsertLineup(row);
         },
         fetchRoundsLeague: mockFetchRoundsLeague,
+        readSnapshots: async () => new Map(),
         readKnownPlayers: async () => new Set([101, 102, 103, 104, 105, 106]),
       }
     );
@@ -88,6 +91,7 @@ describe('round snapshot validation', () => {
   const manager = {
     context: { db: {}, seasonId: '2026-27' },
     phase: async (_phase: string, run: () => unknown) => run(),
+    countProposed: vi.fn(),
     countCommitted: vi.fn(),
     log: vi.fn(),
     resolveRoundId: () => 5142,
@@ -99,6 +103,7 @@ describe('round snapshot validation', () => {
         data: { round: { standings: [{ id: 1, name: 'Alice', lineup }] } },
       })),
       replaceSnapshot: vi.fn(async () => {}),
+      readSnapshots: async () => new Map(),
       readKnownPlayers: async () => new Set([101, 103, 104, 105, 106]),
     };
   }
@@ -131,7 +136,8 @@ describe('round snapshot validation', () => {
         expect.objectContaining({ player_id: 106, role: '6th_man' }),
       ]),
       undefined,
-      { id: '1', name: 'Alice' }
+      { id: '1', name: 'Alice' },
+      { rows: [], result: null }
     );
   });
 });

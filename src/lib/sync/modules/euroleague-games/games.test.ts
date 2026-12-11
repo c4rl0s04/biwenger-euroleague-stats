@@ -6,7 +6,7 @@ describe('Euroleague runGame service', () => {
   const sampleBoxscore = [
     {
       gameCode: 1,
-      playerCode: 'P001',
+      playerCode: 'P000001',
       playerName: 'Player One',
       teamCode: 'MAD',
       isHome: true,
@@ -55,6 +55,7 @@ describe('Euroleague runGame service', () => {
         euroleague: mockProvider,
       },
       phase: async (_phase: string, run: () => unknown) => run(),
+      countProposed: vi.fn(),
       countCommitted: vi.fn(),
       log: vi.fn(),
     };
@@ -66,7 +67,14 @@ describe('Euroleague runGame service', () => {
 
     const mockMappingMutations: any = {
       getFantasyPlayers: vi.fn(async () => []),
-      getPlayerMappings: vi.fn(async () => []),
+      getPlayerMappings: vi.fn(async () => [
+        {
+          provider_player_code: 'P000001',
+          player_id: 1,
+          provider_team_code: null,
+          status: 'matched',
+        },
+      ]),
       upsertPlayerMapping: vi.fn(async () => undefined),
     };
 
@@ -101,14 +109,16 @@ describe('Euroleague runGame service', () => {
       checksum: null,
     });
     expect(mockGameMutations.persistGameData).toHaveBeenLastCalledWith(
-      expect.objectContaining({ playByPlay: null, shots: [], checksum: null })
+      expect.objectContaining({ playByPlay: null, shots: [], checksum: null }),
+      expect.any(Function)
     );
 
     await expect(
       runGame(manager, 1, 10, 'Jornada 10', { ...options, existingChecksum: null })
     ).resolves.toMatchObject({ status: 'updated', checksum: expect.any(String) });
     expect(mockGameMutations.persistGameData).toHaveBeenLastCalledWith(
-      expect.objectContaining({ playByPlay: [], shots: [], checksum: expect.any(String) })
+      expect.objectContaining({ playByPlay: [], shots: [], checksum: expect.any(String) }),
+      expect.any(Function)
     );
   });
 
@@ -156,6 +166,6 @@ describe('Euroleague runGame service', () => {
 
     expect(secondRun.status).toBe('updated');
     expect(mockGameMutations.persistGameData).toHaveBeenCalledTimes(1);
-    expect(mockGameMutations.hasUnpersistedMappedPlayers).toHaveBeenCalledWith(10, ['P001']);
+    expect(mockGameMutations.hasUnpersistedMappedPlayers).toHaveBeenCalledWith(10, ['P000001']);
   });
 });

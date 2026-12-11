@@ -37,6 +37,7 @@ export function fixtureManager(db: unknown, provider: EuroleagueClient) {
       euroleague: provider,
     },
     phase: async (_phase: string, run: () => unknown) => run(),
+    countProposed: () => {},
     countCommitted: () => {},
     log: () => {},
   } as any;

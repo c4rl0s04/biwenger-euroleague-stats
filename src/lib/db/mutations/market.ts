@@ -63,7 +63,7 @@ export interface MarketMutations {
   ) => Promise<{ id: number | null; created: boolean }>;
   insertBid: (params: InsertBidParams) => Promise<void>;
   insertFinance: (params: InsertFinanceParams) => Promise<boolean>;
-  insertPorra: (params: InsertPorraParams) => Promise<void>;
+  insertPorra: (params: InsertPorraParams) => Promise<boolean>;
   insertPlayerFallback: (params: InsertPlayerFallbackParams) => Promise<void>;
 }
 
@@ -152,8 +152,9 @@ export function prepareMarketMutations(
         ON CONFLICT(season_id, user_id, round_id) DO UPDATE SET
           result=excluded.result,
           aciertos=excluded.aciertos
+        WHERE (porras.result, porras.aciertos) IS DISTINCT FROM (excluded.result, excluded.aciertos)
       `;
-      await db.query(sql, [
+      const result = await db.query(sql, [
         seasonId,
         params.user_id,
         params.round_id,
@@ -161,6 +162,7 @@ export function prepareMarketMutations(
         params.result,
         params.aciertos,
       ]);
+      return (result.rowCount ?? 0) > 0;
     },
 
     insertPlayerFallback: async (params: InsertPlayerFallbackParams) => {

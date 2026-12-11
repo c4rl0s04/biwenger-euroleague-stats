@@ -134,6 +134,7 @@ describe('Local End-to-End Pipeline Dry Run', () => {
       fetchLeague: vi.fn().mockResolvedValue({
         data: { standings: [{ id: 1, name: 'Alice' }] },
       }),
+      readState: async () => [],
       prepareMutations: () =>
         ({
           upsertUser: vi.fn(),
@@ -145,6 +146,7 @@ describe('Local End-to-End Pipeline Dry Run', () => {
     // Test user-colors step handler with overrides
     const { run: runColors } = await import('../modules/user-colors/index');
     const colorsResult = await runColors(manager, {
+      readMembers: async () => [],
       prepareMutations: () =>
         ({
           getAllUsers: vi.fn().mockResolvedValue({ all: () => [] }),
@@ -156,17 +158,15 @@ describe('Local End-to-End Pipeline Dry Run', () => {
     // Test initial-squads step handler with overrides
     const { run: runInitialSquads } = await import('../modules/initial-squads/index');
     const initialSquadsResult = await runInitialSquads(manager, {
-      seasonStartDate: '2025-10-01',
+      readInputs: async () => ({
+        start: '2025-10-01',
+        users: [],
+        ownership: [],
+        transfers: [],
+        prices: [],
+      }),
       readSnapshot: async () => [],
-      prepareMutations: () =>
-        ({
-          clearInitialSquads: vi.fn(),
-          getAllUsers: vi.fn().mockResolvedValue({ all: () => [] }),
-          getTransfersForBacktracking: vi.fn().mockResolvedValue([]),
-          getPlayersOwnedByUser: vi.fn().mockResolvedValue([]),
-          getInitialPrice: vi.fn(),
-          insertInitialSquad: vi.fn(),
-        }) as any,
+      readCoverage: async () => undefined,
     });
     expect(initialSquadsResult.counts?.users).toBe(0);
   });

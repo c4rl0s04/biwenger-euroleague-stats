@@ -7,6 +7,7 @@ function fixture(reports: unknown[]) {
   const manager = {
     context: { db: {}, seasonId: '2026-27' },
     phase: async (_phase: string, run: () => unknown) => run(),
+    countProposed: vi.fn(),
     countCommitted: vi.fn(),
     warn: vi.fn(),
   };
@@ -14,6 +15,7 @@ function fixture(reports: unknown[]) {
     fetchRoundGames: vi.fn(async () =>
       parseBiwengerRoundGames({ data: { games: [{ home: { reports } }] } })
     ),
+    readStored: async () => new Map<number, number | null>(),
     prepareMutations: () => ({ updateFantasyPoints }),
   };
   return { manager, dependencies, updateFantasyPoints };
@@ -24,7 +26,7 @@ it('writes zero, negative and revised scores but skips missing scores', async ()
   const f = fixture(
     [0, -2, 15, null, undefined].map((points, i) => ({ player: { id: i + 1 }, points }))
   );
-  expect(await syncFantasyPoints(f.manager as never, round, f.dependencies)).toEqual({
+  expect(await syncFantasyPoints(f.manager as never, round, f.dependencies)).toMatchObject({
     reports: 5,
     playerScores: 3,
     missingScores: 2,

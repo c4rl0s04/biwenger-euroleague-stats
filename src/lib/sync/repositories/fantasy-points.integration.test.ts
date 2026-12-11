@@ -59,6 +59,7 @@ describe.skipIf(process.env.RUN_FANTASY_POINTS_DB_TESTS !== 'true')(
       const manager = {
         context: { db: local.pool, seasonId: '2026-27' },
         phase: async (_phase: string, run: () => unknown) => run(),
+        countProposed: () => {},
         countCommitted: () => {},
       };
       for (const points of [0, -2, 15, 15, null]) {

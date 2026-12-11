@@ -42,13 +42,20 @@ describe('Biwenger Board Service', () => {
             .mockResolvedValue([{ name: 'June', status: 'active', startsAt: '2025-09-01' }]),
         }),
       }),
-      query: vi.fn().mockResolvedValue({ rows: [{ id: 1 }], rowCount: 1 }),
+      query: vi.fn(async (sql: string) =>
+        sql.includes('SELECT id FROM fichajes') ||
+        sql.includes('FROM porras') ||
+        sql.includes('FROM finances WHERE')
+          ? { rows: [], rowCount: 0 }
+          : { rows: [{ id: 1 }], rowCount: 1 }
+      ),
     };
 
     const manager: any = {
       context: { db: mockDb, seasonId: '2025-26' },
       mode: 'bootstrap',
       phase: async (_phase: string, run: () => unknown) => run(),
+      countProposed: vi.fn(),
       countCommitted: vi.fn(),
       log: vi.fn(),
       resolveRoundId: vi.fn((r) => r.id),
@@ -157,6 +164,7 @@ describe('Biwenger Board Service', () => {
       context: { db: mockDb, seasonId: '2026-27' },
       mode: 'bootstrap',
       phase: async (_phase: string, run: () => unknown) => run(),
+      countProposed: vi.fn(),
       countCommitted: vi.fn(),
       log: vi.fn(),
       getBiwengerCompetition: vi.fn().mockResolvedValue({ players: {}, teams: {} }),
@@ -235,6 +243,7 @@ describe('Biwenger Board Service', () => {
         },
         mode: 'bootstrap',
         phase: async (_phase: string, run: () => unknown) => run(),
+        countProposed: vi.fn(),
         countCommitted: vi.fn(),
         log: vi.fn(),
         getBiwengerCompetition: vi.fn().mockResolvedValue({ players: {}, teams: {} }),
@@ -272,6 +281,7 @@ describe('Biwenger Board Service', () => {
       },
       mode: 'bootstrap',
       phase: async (_phase: string, run: () => unknown) => run(),
+      countProposed: vi.fn(),
       countCommitted: vi.fn(),
       log: vi.fn(),
       getBiwengerCompetition: vi.fn().mockResolvedValue({ players: {}, teams: {} }),

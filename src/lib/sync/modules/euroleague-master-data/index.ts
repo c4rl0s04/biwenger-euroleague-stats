@@ -4,7 +4,8 @@ import { prepareOfficialMappingMutations } from '../../../db/mutations/official/
 import type { SyncManager } from '../../manager';
 import { preparePlayerReconciliation } from './mappings';
 import { applyMasterData } from './apply';
-import { compareMasterData, readMasterDataState } from './compare';
+import { compareMasterData } from './compare';
+import { readMasterDataState } from '../../repositories/official-mappings';
 import { prepareMasterData } from './prepare';
 import { retrieveMasterData } from './retrieve';
 
@@ -24,12 +25,26 @@ export async function syncOfficialMasterData(manager: SyncManager) {
 
   const mappings = prepareOfficialMappingMutations(db, seasonId);
   const plan = await manager.phase('compare', async () =>
-    compareMasterData(prepared, await readMasterDataState(mappings))
+    compareMasterData(prepared, await readMasterDataState(db as Pool, seasonId, mappings))
   );
   const preview = manager.previewPlayerMappings;
+  const proposed = {
+    schedule: plan.schedule.length,
+    standings: plan.standings.length,
+    teams: plan.teams.writes.length,
+    players: plan.players.writes.length,
+  };
+  for (const [unit, count] of Object.entries(proposed)) manager.countProposed(unit, count);
+  const changed = Object.values(proposed).some((count) => count > 0);
   const applied =
-    !preview &&
-    (await manager.phase('apply', () => applyMasterData(db as Pool, seasonId, prepared, plan)));
+    !preview && changed
+      ? await manager.phase('apply', () => applyMasterData(db as Pool, seasonId, plan))
+      : null;
+  if (applied) {
+    for (const [unit, count] of Object.entries(proposed)) {
+      if (count) manager.countCommitted(unit, count);
+    }
+  }
   if (preview) {
     for (const { providerCode, playerId, teamCode, name, method, reason } of plan.players
       .decisions) {
@@ -48,13 +63,16 @@ export async function syncOfficialMasterData(manager: SyncManager) {
   }
   return {
     status:
-      !preview && !applied
+      applied === false
         ? ('conflict' as const)
         : plan.pendingPlayers
           ? ('pending' as const)
           : preview
-            ? ('completed' as const)
-            : ('updated' as const),
+            ? ('unchanged' as const)
+            : applied
+              ? ('updated' as const)
+              : ('unchanged' as const),
+    proposed,
     schedule: prepared.schedule.length,
     standings: prepared.standings.length,
     profiles: prepared.profiles.length,
@@ -73,7 +91,7 @@ export async function run(manager: SyncManager) {
       : result.status === 'conflict'
         ? 'Master data retained because a prerequisite changed. Compare again.'
         : `Imported official master data; ${result.issues} mappings need review.`,
-    status: result.status === 'completed' ? undefined : result.status,
+    status: result.status,
     counts: {
       games: result.schedule,
       standings: result.standings,
@@ -81,21 +99,22 @@ export async function run(manager: SyncManager) {
       mappedTeams: result.mappedTeams,
       mappedPlayers: result.mappedPlayers,
       pendingPlayers: result.pendingPlayers,
+      proposedSchedule: result.proposed.schedule,
+      proposedStandings: result.proposed.standings,
+      proposedTeams: result.proposed.teams,
+      proposedPlayers: result.proposed.players,
     },
   };
 }
 
-export async function planGamePlayerIdentities(
-  reads: Pick<
-    ReturnType<typeof prepareOfficialMappingMutations>,
-    'getFantasyPlayers' | 'getPlayerMappings'
-  >,
+export { readGamePlayerIdentityState } from '../../repositories/official-mappings';
+import type { readGamePlayerIdentityState } from '../../repositories/official-mappings';
+
+export function planGamePlayerIdentities(
+  expected: Awaited<ReturnType<typeof readGamePlayerIdentityState>>,
   players: Parameters<typeof preparePlayerReconciliation>[2]
 ) {
-  const [fantasy, existing] = await Promise.all([
-    reads.getFantasyPlayers(),
-    reads.getPlayerMappings(),
-  ]);
+  const { fantasy, existing } = expected;
   const known = new Set(existing.map((row) => row.provider_player_code));
   const plan = preparePlayerReconciliation(fantasy, existing, players);
   const updated = new Set(
@@ -105,6 +124,7 @@ export async function planGamePlayerIdentities(
   );
   return {
     ...plan,
+    expected,
     writes: plan.writes.filter(
       ({ providerPlayerCode }) => updated.has(providerPlayerCode) || !known.has(providerPlayerCode)
     ),

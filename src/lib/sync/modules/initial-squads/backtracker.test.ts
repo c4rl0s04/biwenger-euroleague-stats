@@ -66,46 +66,47 @@ describe('Roster Backtracker Service', () => {
     });
 
     it('prepares all rows before publishing the replacement', async () => {
-      const mockGetAllUsers = vi.fn().mockResolvedValue({
-        all: () => [{ id: '1', name: 'Alice' }],
-      });
-      const mockGetPlayersOwnedByUser = vi.fn().mockResolvedValue([{ player_id: 101 }]);
-      const mockGetTransfersForBacktracking = vi
-        .fn()
-        .mockResolvedValue([
-          { timestamp: 100, player_id: 102, vendedor: 'Alice', comprador: 'Market' },
-        ]);
-      const mockGetInitialPrice = vi.fn().mockResolvedValue({ price: 2500000 });
       const publish = vi.fn().mockResolvedValue(true);
-
-      const mockMutations: any = {
-        getAllUsers: mockGetAllUsers,
-        getPlayersOwnedByUser: mockGetPlayersOwnedByUser,
-        getTransfersForBacktracking: mockGetTransfersForBacktracking,
-        getInitialPrice: mockGetInitialPrice,
-      };
-
       const manager: any = {
-        context: { db: {}, seasonId: '2025-26' },
+        context: {
+          db: {},
+          seasonId: '2025-26',
+          fullBoardSeason: '2025-26',
+          completeOwnershipSeason: '2025-26',
+        },
         phase: async (_phase: string, fn: () => unknown) => fn(),
+        countProposed: vi.fn(),
+        countCommitted: vi.fn(),
         log: vi.fn(),
       };
 
       const result = await syncInitialSquads(manager, {
-        prepareMutations: () => mockMutations,
-        seasonStartDate: '2025-10-01',
+        readInputs: async () => ({
+          start: '2025-10-01',
+          users: [{ id: '1', name: 'Alice' }],
+          ownership: [{ owner_id: '1', player_id: 101 }],
+          transfers: [{ timestamp: 100, player_id: 102, vendedor: 'Alice', comprador: 'Market' }],
+          prices: [
+            { player_id: 101, price: 2500000 },
+            { player_id: 102, price: 2500000 },
+          ],
+        }),
         readSnapshot: async () => [],
+        readCoverage: async () => undefined,
         publish,
       });
 
       expect(publish).toHaveBeenCalledWith(
         {},
         '2025-26',
-        [
-          { user_id: '1', player_id: 101, price: 2500000 },
-          { user_id: '1', player_id: 102, price: 2500000 },
-        ],
-        []
+        expect.objectContaining({
+          rows: [
+            { user_id: '1', player_id: 101, price: 2500000 },
+            { user_id: '1', player_id: 102, price: 2500000 },
+          ],
+          expected: [],
+          record: true,
+        })
       );
       expect(result.counts).toEqual({ users: 1, players: 2 });
     });

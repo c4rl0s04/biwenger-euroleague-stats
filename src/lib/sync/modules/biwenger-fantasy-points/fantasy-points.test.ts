@@ -7,6 +7,7 @@ describe('Biwenger Fantasy Points Service', () => {
     const manager: any = {
       context: { db: {} },
       phase: async (_phase: string, run: () => unknown) => run(),
+      countProposed: vi.fn(),
       countCommitted: vi.fn(),
       log: vi.fn(),
     };
@@ -24,6 +25,7 @@ describe('Biwenger Fantasy Points Service', () => {
     const manager: any = {
       context: { db: {}, seasonId: '2025-26' },
       phase: async (_phase: string, run: () => unknown) => run(),
+      countProposed: vi.fn(),
       countCommitted: vi.fn(),
       log: vi.fn(),
     };
@@ -55,11 +57,12 @@ describe('Biwenger Fantasy Points Service', () => {
       { id: 1, dbId: 1, name: 'Jornada 1' },
       {
         fetchRoundGames: mockFetchRoundGames,
+        readStored: async () => new Map(),
         prepareMutations: () => mockMutations,
       }
     );
 
-    expect(updated).toEqual({ reports: 3, playerScores: 3, missingScores: 0 });
+    expect(updated).toMatchObject({ reports: 3, playerScores: 3, missingScores: 0 });
     expect(mockUpdateFantasyPoints).toHaveBeenCalledTimes(3);
     expect(mockUpdateFantasyPoints).toHaveBeenCalledWith({
       playerId: 101,

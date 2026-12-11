@@ -1,9 +1,12 @@
-import { checksumPayload } from './checksum';
+import { applyOfficialGame } from './apply';
+import { canSkipGame } from './compare';
+import { prepareGame } from './prepare';
+import { retrieveGame } from './retrieve';
 import { euroleagueSeasonYear } from '../../../api/euroleague/normalization';
 import { prepareOfficialGameMutations } from '../../../db/mutations/official/game-data';
 import { prepareOfficialMappingMutations } from '../../../db/mutations/official/mappings';
 import type { SyncManager } from '../../manager';
-import { applyGamePlayerIdentities, planGamePlayerIdentities } from '../euroleague-master-data';
+import { readGamePlayerIdentityState, planGamePlayerIdentities } from '../euroleague-master-data';
 
 export async function runGame(
   manager: SyncManager,
@@ -30,87 +33,54 @@ export async function runGame(
     prepareOfficialMappingMutations(manager.context.db as any, seasonId);
 
   manager.log(`Syncing official game ${gameCode}`);
-  const [report, metadata, boxscore, playByPlay, shots] = await manager.phase(
+  const received = await manager.phase(
     'retrieve',
-    () =>
-      Promise.all([
-        provider.getGameReport(seasonYear, gameCode),
-        provider.getGameMetadata(seasonYear, gameCode),
-        provider.getPlayerBoxScore(seasonYear, gameCode),
-        provider.getPlayByPlay(seasonYear, gameCode),
-        provider.getShots(seasonYear, gameCode),
-      ]),
+    () => retrieveGame(provider, seasonYear, gameCode),
     gameCode
   );
-
-  // A future game can validly return 404/empty data. Keep its schedule row untouched.
-  if (!report && !metadata && boxscore.length === 0) {
+  const prepared = await manager.phase('prepare', () => prepareGame(received), gameCode);
+  if (!prepared) {
     manager.log(`Game ${gameCode}: official details not available yet`);
     return { status: 'not_available_yet' as const };
   }
-
-  const { finalized, checksum } = await manager.phase(
-    'prepare',
-    () => ({
-      finalized: Boolean(report?.isPlayed && !metadata?.isLive && boxscore.length > 0),
-      checksum:
-        playByPlay === null || shots === null
-          ? null
-          : checksumPayload({ report, metadata, boxscore, playByPlay, shots }),
-    }),
-    gameCode
-  );
+  const { finalized, checksum, boxscore, playByPlay, shots } = prepared;
+  const input = { ...prepared, gameCode, roundId, expectedChecksum: options.existingChecksum };
   // Game feeds can attempt codes and full names. Surnames require the season catalogue.
-  const mapping = await manager.phase(
+  const proposal = await manager.phase(
     'compare',
-    () => planGamePlayerIdentities(mappingMutations, boxscore),
-    gameCode
-  );
-  if (mapping.writes.length) {
-    await manager.phase(
-      'apply',
-      () => applyGamePlayerIdentities(mappingMutations, mapping),
-      gameCode
-    );
-    manager.countCommitted('identityMappings', mapping.writes.length);
-  }
-  if (finalized && checksum !== null && !options.force && options.existingChecksum === checksum) {
-    const hasUnpersisted = await manager.phase(
-      'compare',
-      () =>
-        gameMutations.hasUnpersistedMappedPlayers(
+    async () => {
+      const mapping = planGamePlayerIdentities(
+        await readGamePlayerIdentityState(mappingMutations),
+        boxscore
+      );
+      const replay =
+        finalized && checksum !== null && options.existingChecksum === checksum && !options.force;
+      const unpersisted =
+        replay &&
+        (await gameMutations.hasUnpersistedMappedPlayers(
           roundId,
           boxscore.map((p) => p.playerCode)
-        ),
-      gameCode
-    );
-    if (!hasUnpersisted) {
-      manager.log(`Game ${gameCode}: final checksum unchanged`);
-      return { status: 'unchanged' as const, finalized: true, checksum };
-    }
-    manager.log(
-      `Game ${gameCode}: final checksum matches but newly mapped player stats require persistence`
-    );
+        ));
+      return { mapping, skip: canSkipGame(input, Boolean(options.force), mapping, unpersisted) };
+    },
+    gameCode
+  );
+  if (proposal.skip) {
+    manager.log(`Game ${gameCode}: final checksum unchanged`);
+    return { status: 'unchanged' as const, finalized, checksum };
   }
+  const { mapping } = proposal;
+  manager.countProposed('games', 1);
+  manager.countProposed('identityMappings', mapping.writes.length);
   const outcome = await manager.phase(
     'apply',
-    () =>
-      gameMutations.persistGameData({
-        gameCode,
-        roundId,
-        report,
-        metadata,
-        boxscore,
-        playByPlay,
-        shots,
-        checksum,
-        finalized,
-        expectedChecksum: options.existingChecksum,
-      }),
+    () => applyOfficialGame(seasonId, gameMutations, input, mapping),
     gameCode
   );
   if (outcome === 'conflict') return { status: 'conflict' as const, finalized, checksum };
-  manager.countCommitted('games');
+  manager.countCommitted('games', 1, gameCode);
+  if (mapping.writes.length)
+    manager.countCommitted('identityMappings', mapping.writes.length, gameCode);
 
   manager.log(
     `Game ${gameCode}: ${boxscore.length} boxscore rows, ${playByPlay?.length ?? 'unavailable'} plays, ${shots?.length ?? 'unavailable'} shots, ${mapping.issues.length} pending mappings`

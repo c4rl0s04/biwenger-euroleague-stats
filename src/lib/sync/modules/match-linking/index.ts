@@ -13,6 +13,7 @@ export async function run(manager: SyncManager) {
   let processedRounds = 0;
   let linkedMatches = 0;
   let unresolved = 0;
+  let conflicts = 0;
   for (const roundToSync of rounds) {
     // Routine runs skip completed rounds once their last match is no longer recent.
     if (manager.mode === 'routine') {
@@ -43,6 +44,7 @@ export async function run(manager: SyncManager) {
     const result = await syncBiwengerMatches(manager, roundToSync);
     linkedMatches += result.synced;
     unresolved += result.unresolved;
+    conflicts += Number(result.conflict);
     processedRounds++;
   }
 
@@ -50,9 +52,13 @@ export async function run(manager: SyncManager) {
     summary: 'Biwenger rounds linked to the official calendar.',
     status: !processedRounds
       ? ('no_work' as const)
-      : unresolved
-        ? ('pending' as const)
-        : ('updated' as const),
-    counts: { rounds: processedRounds, matches: linkedMatches, unresolved },
+      : conflicts
+        ? ('conflict' as const)
+        : unresolved
+          ? ('pending' as const)
+          : linkedMatches
+            ? ('updated' as const)
+            : ('unchanged' as const),
+    counts: { rounds: processedRounds, matches: linkedMatches, unresolved, conflicts },
   };
 }

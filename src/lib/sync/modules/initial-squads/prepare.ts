@@ -1,3 +1,6 @@
+import type { InsertInitialSquadParams } from '../../../db/mutations/users';
+import type { InitialSquadInputs } from '../../repositories/initial-squads';
+
 export interface TransferHistoryItem {
   timestamp: number | string;
   player_id: number;
@@ -49,4 +52,30 @@ export function simulateBacktracking(
   }
 
   return squads;
+}
+
+export function prepareInitialSquads(inputs: InitialSquadInputs) {
+  const byUser = new Map(inputs.users.map(({ id }) => [id, new Set<number>()]));
+  const byName = new Map(inputs.users.map(({ id, name }) => [name, id]));
+  for (const { owner_id, player_id } of inputs.ownership) byUser.get(owner_id)?.add(player_id);
+  const inferred = simulateBacktracking(byUser, byName, inputs.transfers);
+  const prices = new Map(inputs.prices.map(({ player_id, price }) => [player_id, price]));
+  const rows: InsertInitialSquadParams[] = [];
+  let missingPrices = 0;
+  inferred.forEach((players, user_id) => {
+    for (const player_id of Array.from(players)) {
+      const price = prices.get(player_id);
+      if (price == null) missingPrices++;
+      else rows.push({ user_id, player_id, price });
+    }
+  });
+  const unrecognizedOwners = inputs.ownership.filter(
+    ({ owner_id }) => !byUser.has(owner_id)
+  ).length;
+  return {
+    rows,
+    missingPrices,
+    ambiguousManagers: byName.size !== byUser.size,
+    unrecognizedOwners,
+  };
 }

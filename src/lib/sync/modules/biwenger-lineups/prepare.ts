@@ -90,7 +90,9 @@ export function prepareLineups(
             alineacion: lineup.type == null ? null : String(lineup.type),
           }
         : undefined;
-    snapshots.push({ user, rows, result });
+    const explicitEmpty = round.finalized && lineup.count === 0;
+    const partial = !explicitEmpty && (rows.length === 0 || players.data.length < 5);
+    snapshots.push({ user, rows, result, partial });
   }
   return { fetchedManagers: members.data.length, snapshots };
 }

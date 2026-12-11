@@ -48,6 +48,7 @@ describe('Biwenger Tournaments Service', () => {
       const manager: any = {
         context: { db: {} },
         phase: async (_phase: string, run: () => unknown) => run(),
+        countProposed: vi.fn(),
         countCommitted: vi.fn(),
         log: vi.fn(),
       };
@@ -60,6 +61,7 @@ describe('Biwenger Tournaments Service', () => {
       const manager: any = {
         context: { db: {}, seasonId: '2025-26' },
         phase: async (_phase: string, run: () => unknown) => run(),
+        countProposed: vi.fn(),
         countCommitted: vi.fn(),
         log: vi.fn(),
         getBiwengerCompetition: vi.fn().mockResolvedValue({
@@ -95,6 +97,7 @@ describe('Biwenger Tournaments Service', () => {
       const manager: any = {
         context: { db: {}, seasonId: '2025-26' },
         phase: async (_phase: string, run: () => unknown) => run(),
+        countProposed: vi.fn(),
         countCommitted: vi.fn(),
         log: vi.fn(),
         getBiwengerCompetition: vi.fn().mockResolvedValue({

@@ -26,6 +26,8 @@ export async function run(manager: SyncManager) {
     missingLineups: 0,
     unverifiedRounds: 0,
     failedRounds: 0,
+    conflicts: 0,
+    changed: 0,
   };
   const now = new Date();
   if (
@@ -82,6 +84,8 @@ export async function run(manager: SyncManager) {
       counts.fetchedManagers += result.fetchedManagers;
       counts.acceptedLineups += result.acceptedLineups;
       counts.persistedResults += result.persistedResults;
+      counts.conflicts += result.conflicts ?? 0;
+      counts.changed += result.changed ?? 0;
       counts.skippedSnapshots += result.fetchedManagers - result.acceptedLineups;
       if (result.fetchedManagers === 0) {
         counts.emptyRounds++;
@@ -129,9 +133,13 @@ export async function run(manager: SyncManager) {
   return {
     status: !counts.rounds
       ? ('no_work' as const)
-      : counts.incompleteRounds || counts.skippedSnapshots || counts.emptyRounds
-        ? ('pending' as const)
-        : ('updated' as const),
+      : counts.conflicts
+        ? ('conflict' as const)
+        : counts.incompleteRounds || counts.skippedSnapshots || counts.emptyRounds
+          ? ('pending' as const)
+          : counts.changed
+            ? ('updated' as const)
+            : ('unchanged' as const),
     summary: 'Biwenger lineups and manager round results synchronized.',
     counts,
   };

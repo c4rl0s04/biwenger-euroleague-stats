@@ -6,6 +6,7 @@ describe('Biwenger Users Service', () => {
     const manager: any = {
       context: { db: {} },
       phase: async (_phase: string, run: () => unknown) => run(),
+      countProposed: vi.fn(),
       countCommitted: vi.fn(),
       log: vi.fn(),
     };
@@ -30,6 +31,7 @@ describe('Biwenger Users Service', () => {
     const manager = {
       context: { db: null, seasonId: '2025-26' },
       phase: async (_phase: string, run: () => unknown) => run(),
+      countProposed: vi.fn(),
       countCommitted: vi.fn(),
       log: vi.fn(),
     };
@@ -59,6 +61,7 @@ describe('Biwenger Users Service', () => {
     const manager: any = {
       context: { db: {}, seasonId: '2025-26' },
       phase: async (_phase: string, run: () => unknown) => run(),
+      countProposed: vi.fn(),
       countCommitted: vi.fn(),
       log: vi.fn(),
     };
@@ -74,6 +77,9 @@ describe('Biwenger Users Service', () => {
 
     const result = await syncBiwengerUsers(manager, {
       fetchLeague: mockFetchLeague,
+      readState: async () => [
+        { id: '30', name: 'Former', global_name: 'Former', icon: null, status: 'active' },
+      ],
       prepareMutations: () => mockMutations,
     });
 

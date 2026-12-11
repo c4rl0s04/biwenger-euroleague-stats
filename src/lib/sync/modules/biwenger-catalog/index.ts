@@ -1,42 +1,34 @@
 import type { Pool } from 'pg';
-import { prepareCatalogue } from './prepare';
-import { saveCataloguePlayer } from './apply';
-import { readBiwengerRoundGames } from '@/features/provider/server';
-import { fetchAllPlayers, fetchPlayerDetails } from '../../../api/biwenger-client';
-import { preparePlayerMutations } from '../../../db/mutations/players';
+import { parseBiwengerCompetition } from '../../context';
 import type { SyncManager } from '../../manager';
 import { validateBiwengerRoundSeason } from '../../preflight';
-import { getExistingPlayerIdentities } from '../../repositories/sync-queries';
+import { readCataloguePlayers, readCatalogueTeams } from '../../repositories/catalogue';
 import { relevantRounds } from '../../rounds';
+import { saveCataloguePlayer, saveCatalogueTeam } from './apply';
 import { parseBiwengerPlayerBiography } from './biography';
+import { compareCatalogue } from './compare';
+import { prepareCatalogue } from './prepare';
+import {
+  defaultCatalogDependencies,
+  retrieveNewPlayerDetails,
+  type BiwengerCatalogDependencies,
+} from './retrieve';
 
-const DEFAULT_SLEEP_MS = 600;
-
-export interface BiwengerCatalogDependencies {
-  fetchAllPlayers: typeof fetchAllPlayers;
-  fetchRoundGames: typeof readBiwengerRoundGames;
-  fetchPlayerDetails: typeof fetchPlayerDetails;
-  sleep: (ms: number) => Promise<void>;
-}
-
-const defaultDependencies: BiwengerCatalogDependencies = {
-  fetchAllPlayers,
-  fetchRoundGames: readBiwengerRoundGames,
-  fetchPlayerDetails,
-  sleep: (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
-};
-
+export type { BiwengerCatalogDependencies } from './retrieve';
 export { saveCataloguePlayer } from './apply';
 export { normalizeBiwengerPlayer, prepareLatePlayer } from './prepare';
 
 export interface BiwengerCatalogSyncResult {
   summary: string;
-  status: 'updated' | 'pending';
+  status: 'updated' | 'unchanged' | 'pending' | 'conflict';
   counts: {
     teams: number;
     players: number;
     rounds: number;
     newPlayers: number;
+    changedTeams: number;
+    changedPlayers: number;
+    conflicts: number;
   };
   warnings: string[];
 }
@@ -45,7 +37,7 @@ export async function syncBiwengerCatalog(
   manager: SyncManager,
   overrides?: Partial<BiwengerCatalogDependencies>
 ): Promise<BiwengerCatalogSyncResult> {
-  const deps = { ...defaultDependencies, ...overrides };
+  const deps = { ...defaultCatalogDependencies, ...overrides };
   const db = manager.context.db;
   const seasonId = manager.context.seasonId;
   if (!seasonId) throw new Error('Canonical sync season was not resolved before catalogue import.');
@@ -53,9 +45,7 @@ export async function syncBiwengerCatalog(
 
   manager.log('Fetching players database');
   const competition = await manager.phase('retrieve', deps.fetchAllPlayers);
-  const snapshot = await manager.phase('prepare', () =>
-    manager.setBiwengerCompetition(competition)
-  );
+  const snapshot = await manager.phase('prepare', () => parseBiwengerCompetition(competition));
 
   const firstRound = relevantRounds(snapshot.rounds)[0];
   if (!firstRound) throw new Error('Biwenger competition contains no syncable rounds.');
@@ -73,11 +63,25 @@ export async function syncBiwengerCatalog(
     `Found ${Object.keys(snapshot.players).length} players. Fetching details and preparing catalogue...`
   );
 
-  const { teams, players } = await manager.phase('prepare', () => prepareCatalogue(snapshot));
-  const newPlayers = await manager.phase('compare', async () => {
-    const identities = await getExistingPlayerIdentities(db);
-    return players.filter(({ row }) => !identities.has(row.id));
+  manager.useBiwengerCompetition(snapshot);
+  const prepared = await manager.phase('prepare', () => prepareCatalogue(snapshot));
+  const { teams, players } = prepared;
+  const proposal = await manager.phase('compare', async () => {
+    const [storedPlayers, storedTeams] = await Promise.all([
+      readCataloguePlayers(
+        db as Pool,
+        seasonId,
+        players.map(({ row }) => row.id)
+      ),
+      readCatalogueTeams(
+        db as Pool,
+        seasonId,
+        teams.map(({ id }) => id)
+      ),
+    ]);
+    return compareCatalogue(prepared, storedPlayers, storedTeams);
   });
+  const newPlayers = proposal.playerChanges.filter((change) => !change.expected);
   const biographies = new Map<
     number,
     NonNullable<ReturnType<typeof parseBiwengerPlayerBiography>>
@@ -87,10 +91,7 @@ export async function syncBiwengerCatalog(
     try {
       const details = await manager.phase(
         'retrieve',
-        async () => {
-          await deps.sleep(DEFAULT_SLEEP_MS);
-          return deps.fetchPlayerDetails(detailsId);
-        },
+        () => retrieveNewPlayerDetails(deps, detailsId),
         row.id
       );
       const biography = await manager.phase(
@@ -104,22 +105,53 @@ export async function syncBiwengerCatalog(
     }
   }
 
-  const writer = preparePlayerMutations(db, { seasonId });
-  await manager.phase('apply', async () => {
-    for (const team of teams) await writer.upsertTeam(team);
-    for (const { row } of players) {
-      await saveCataloguePlayer(db as Pool, seasonId, row, biographies.get(row.id) ?? null);
-      manager.countCommitted('players');
-    }
-  });
+  manager.countProposed('teams', proposal.teamChanges.length);
+  manager.countProposed('players', proposal.playerChanges.length);
+  let changedTeams = 0;
+  let changedPlayers = 0;
+  let conflicts = 0;
+  for (const { row, expected } of proposal.teamChanges) {
+    const saved = await manager.phase(
+      'apply',
+      () => saveCatalogueTeam(db as Pool, seasonId, row, expected),
+      `team:${row.id}`
+    );
+    if (saved) {
+      changedTeams++;
+      manager.countCommitted('teams', 1, row.id);
+    } else conflicts++;
+  }
+  for (const { row, expected } of proposal.playerChanges) {
+    const saved = await manager.phase(
+      'apply',
+      () =>
+        saveCataloguePlayer(db as Pool, seasonId, row, biographies.get(row.id) ?? null, false, {
+          expected,
+        }),
+      row.id
+    );
+    if (saved) {
+      changedPlayers++;
+      manager.countCommitted('players', 1, row.id);
+    } else conflicts++;
+  }
   return {
-    status: warnings.length ? 'pending' : 'updated',
+    status: conflicts
+      ? 'conflict'
+      : warnings.length
+        ? 'pending'
+        : changedTeams || changedPlayers
+          ? 'updated'
+          : 'unchanged',
     summary: 'Biwenger player and team catalogue synchronized.',
     counts: {
       teams: teams.length,
       players: players.length,
       rounds: snapshot.rounds.length,
       newPlayers: newPlayers.length,
+      changedTeams,
+      changedPlayers,
+      conflicts,
     },
     warnings,
   };

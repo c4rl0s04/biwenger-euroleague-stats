@@ -1,83 +1,59 @@
+import type { Pool } from 'pg';
 import { euroleagueSeasonYear } from '../../../api/euroleague/normalization';
-import { parseOfficialPhase } from '../../../api/euroleague/phase';
-import { prepareOfficialCalendarMutations } from '../../../db/mutations/official/calendar';
 import type { SyncManager } from '../../manager';
+import { readOfficialSchedule } from '../../repositories/official-calendar';
+import { applyPostseason } from './apply';
+import { comparePostseasonSchedule } from './compare';
+import { preparePostseasonSchedule, preparePostseasonScore } from './prepare';
+import { retrievePostseasonReport, retrievePostseasonSchedule } from './retrieve';
 
-/**
- * Stores every official game with its phase and fills postseason final scores from the
- * game report. Idempotent: unchanged rows and already-scored games are not rewritten.
- */
 export async function syncOfficialPostseason(manager: SyncManager) {
   const seasonCode = manager.context.season?.euroleagueCode;
   if (!seasonCode) throw new Error('EUROLEAGUE_SEASON_CODE is required.');
   const seasonId = manager.context.season?.seasonId || manager.context.seasonId;
-  if (!seasonId) throw new Error('The writable season was not resolved.');
+  const { db, euroleague: provider } = manager.context;
+  if (!seasonId || !db || 'release' in db) throw new Error('The writable season was not resolved.');
+  const pool = db as Pool;
   const seasonYear = euroleagueSeasonYear(seasonCode, seasonId);
-  const provider = manager.context.euroleague;
-  const calendar = prepareOfficialCalendarMutations(manager.context.db as any, seasonId);
-
-  const schedule =
-    manager.context.officialSchedule ??
-    (await manager.phase('retrieve', () => provider.getSchedule(seasonYear)));
-  if (schedule.length === 0) throw new Error(`Official schedule for ${seasonYear} is empty.`);
-
-  // Classify everything before writing so an unknown phase code fails without partial writes.
-  const classified = await manager.phase('prepare', () =>
-    schedule.map((game) => ({
-      game,
-      phase: parseOfficialPhase(game.roundCode, game.phase),
-    }))
+  const schedule = await manager.phase('retrieve', () =>
+    retrievePostseasonSchedule(provider, seasonYear, manager.context.officialSchedule)
   );
-
-  let changed = 0;
-  for (const { game, phase } of classified) {
-    if (
-      await manager.phase(
-        'apply',
-        () => calendar.upsertOfficialScheduleGame(game, phase),
-        game.gameCode
-      )
-    ) {
-      changed++;
-      manager.countCommitted('scheduleGames');
-    }
-  }
-
-  const scheduleByCode = new Map(schedule.map((game) => [game.gameCode, game]));
-  const pending = await manager.phase('compare', calendar.getUnscoredPostseasonGameCodes);
-  let scored = 0;
+  const prepared = await manager.phase('prepare', () =>
+    preparePostseasonSchedule(schedule, seasonYear)
+  );
+  const proposal = await manager.phase('compare', async () =>
+    comparePostseasonSchedule(prepared, await readOfficialSchedule(pool, seasonId))
+  );
+  const scores: NonNullable<ReturnType<typeof preparePostseasonScore>>[] = [];
   let unavailable = 0;
-  for (const gameCode of pending) {
+  for (const game of proposal.pending) {
     const report = await manager.phase(
       'retrieve',
-      () => provider.getGameReport(seasonYear, gameCode),
-      gameCode
+      () => retrievePostseasonReport(provider, seasonYear, game.gameCode),
+      game.gameCode
     );
-    if (!report?.isPlayed || report.homeScore == null || report.awayScore == null) {
-      unavailable++;
-      continue;
-    }
-    const game = scheduleByCode.get(gameCode);
-    if (
-      game &&
-      (report.homeTeamCode !== game.homeTeamCode || report.awayTeamCode !== game.awayTeamCode)
-    ) {
-      throw new Error(`Official game ${gameCode} report teams do not match the schedule.`);
-    }
-    const { homeScore, awayScore } = report;
-    if (
-      await manager.phase(
-        'apply',
-        () => calendar.setOfficialScheduleGameScore(gameCode, homeScore, awayScore),
-        gameCode
-      )
-    ) {
-      scored++;
-      manager.countCommitted('postseasonScores');
-    }
+    const score = await manager.phase(
+      'prepare',
+      () => preparePostseasonScore(report, game),
+      game.gameCode
+    );
+    if (score) scores.push(score);
+    else unavailable++;
   }
-
-  const phases = { RS: 0, PI: 0, PO: 0, FF: 0 };
-  for (const { phase } of classified) phases[phase]++;
-  return { games: schedule.length, changed, ...phases, scored, unavailable };
+  manager.countProposed('scheduleGames', proposal.writes.length);
+  manager.countProposed('postseasonScores', scores.length);
+  const applied =
+    proposal.writes.length || scores.length
+      ? await manager.phase('apply', () => applyPostseason(pool, seasonId, proposal, scores))
+      : { changed: 0, scored: 0 };
+  if (applied?.changed) manager.countCommitted('scheduleGames', applied.changed);
+  if (applied?.scored) manager.countCommitted('postseasonScores', applied.scored);
+  return {
+    games: schedule.length,
+    ...proposal.phases,
+    unavailable,
+    changed: applied?.changed ?? 0,
+    scored: applied?.scored ?? 0,
+    conflicts: applied ? 0 : 1,
+  };
 }

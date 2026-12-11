@@ -63,6 +63,7 @@ describe('Biwenger Matches Service', () => {
       const manager: any = {
         context: { db: {} },
         phase: async (_phase: string, run: () => unknown) => run(),
+        countProposed: vi.fn(),
         countCommitted: vi.fn(),
         warn: vi.fn(),
         log: vi.fn(),
@@ -82,6 +83,7 @@ describe('Biwenger Matches Service', () => {
       const manager: any = {
         context: { db: {}, seasonId: '2025-26', season: { euroleagueCode: 'E2025' } },
         phase: async (_phase: string, run: () => unknown) => run(),
+        countProposed: vi.fn(),
         countCommitted: vi.fn(),
         warn: vi.fn(),
         log: vi.fn(),
@@ -128,6 +130,7 @@ describe('Biwenger Matches Service', () => {
           getOfficialTeamMappings: mockGetOfficialTeamMappings,
           getSchedule: mockGetSchedule,
           prepareMutations: () => mockMutations,
+          readLinks: async () => [],
         }
       );
 
@@ -154,6 +157,7 @@ describe('Biwenger Matches Service', () => {
       const manager: any = {
         context: { db: {}, seasonId: '2025-26', season: { euroleagueCode: 'E2025' } },
         phase: async (_phase: string, run: () => unknown) => run(),
+        countProposed: vi.fn(),
         countCommitted: vi.fn(),
         warn: vi.fn(),
         log: vi.fn(),
@@ -192,6 +196,7 @@ describe('Biwenger Matches Service', () => {
             getOfficialTeamMappings: mockGetOfficialTeamMappings,
             getSchedule: mockGetSchedule,
             prepareMutations: () => mockMutations,
+            readLinks: async () => [],
           }
         )
       ).resolves.toMatchObject({ synced: 0, unresolved: 1 });
@@ -205,6 +210,7 @@ describe('Biwenger Matches Service', () => {
       const manager: any = {
         context: { db: {}, seasonId: '2025-26', season: { euroleagueCode: 'E2025' } },
         phase: async (_phase: string, run: () => unknown) => run(),
+        countProposed: vi.fn(),
         countCommitted: vi.fn(),
         warn: vi.fn(),
         log: vi.fn(),
@@ -239,6 +245,7 @@ describe('Biwenger Matches Service', () => {
             getOfficialTeamMappings: mockGetOfficialTeamMappings,
             getSchedule: vi.fn().mockResolvedValue([]),
             prepareMutations: () => mockMutations,
+            readLinks: async () => [],
           }
         )
       ).rejects.toThrow(

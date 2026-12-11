@@ -4,8 +4,10 @@ import {
   type DisposablePostgres,
 } from '../../../../../scripts/db/disposable-postgres';
 import { runMigrations } from '../../../../../scripts/db/migrate';
-import { readInitialSquads, replaceInitialSquads } from '../../../db/mutations/initial-squads';
+import { replaceInitialSquads } from '../../../db/mutations/initial-squads';
+import { readInitialSquads } from '../../repositories/initial-squads';
 import { replaceLineupSnapshot } from '../../../db/mutations/lineups';
+import { applyBoardPayments } from '../../../db/mutations/board-events';
 
 import { applyTournament } from '../biwenger-tournaments/apply';
 import { compareTournament } from '../biwenger-tournaments/compare';
@@ -94,6 +96,25 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
       expect((await readState()).standings).toEqual([
         expect.objectContaining({ phase_name: 'league', group_name: null, points: 5 }),
       ]);
+    });
+
+    it('rolls back both sides of a board payment when one insert fails', async () => {
+      const row = {
+        user_id: '791',
+        round_id: null,
+        date: '2026-09-10T00:00:00Z',
+        type: 'loan',
+        amount: 25,
+        description: 'loan fee',
+      };
+      await expect(
+        applyBoardPayments(local.pool, season, [row, { ...row, amount: 2147483648 }])
+      ).rejects.toThrow();
+      expect(
+        (await local.pool.query('SELECT id FROM finances WHERE season_id = $1', [season])).rows
+      ).toEqual([]);
+      expect(await applyBoardPayments(local.pool, season, [row, row])).toBe(1);
+      expect(await applyBoardPayments(local.pool, season, [row])).toBe(0);
     });
 
     it('keeps lineup and results atomic and preserves an inactive historical membership', async () => {

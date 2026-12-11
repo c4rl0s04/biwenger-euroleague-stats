@@ -1,13 +1,17 @@
 import type { Pool } from 'pg';
-import { fetchPlayerDetails, fetchRoundsLeague } from '../../../api/biwenger-client';
+import { fetchPlayerDetails, fetchRoundsLeague } from './retrieve';
 import { replaceLineupSnapshot } from '../../../db/mutations/lineups';
 import type { SyncManager } from '../../manager';
 import { getSeasonPlayerIds } from '../../repositories/sync-queries';
 import { prepareLatePlayer, saveCataloguePlayer } from '../biwenger-catalog';
 import { prepareLineups } from './prepare';
+import { compareLineups } from './compare';
+import { applyLineupProposal } from './apply';
+import { readLineupSnapshots } from '../../repositories/lineup-snapshots';
 
 export interface LineupsDependencies {
-  replaceSnapshot?: typeof replaceLineupSnapshot;
+  replaceSnapshot?: (...args: Parameters<typeof replaceLineupSnapshot>) => Promise<boolean | void>;
+  readSnapshots?: typeof readLineupSnapshots;
   fetchRoundsLeague?: (roundId: number) => Promise<unknown>;
   fetchPlayerDetails?: (playerId: number) => Promise<unknown>;
   readKnownPlayers?: typeof getSeasonPlayerIds;
@@ -19,7 +23,14 @@ export async function syncBiwengerLineups(
   round: { id: number; name: string; status: string; dbId?: number },
   dependencies: LineupsDependencies = {}
 ) {
-  const counts = { insertedCount: 0, fetchedManagers: 0, acceptedLineups: 0, persistedResults: 0 };
+  const counts = {
+    insertedCount: 0,
+    fetchedManagers: 0,
+    acceptedLineups: 0,
+    persistedResults: 0,
+    conflicts: 0,
+    changed: 0,
+  };
   if (round.status !== 'finished' && round.status !== 'active') {
     manager.log('Skipping lineups (round not finished/active).');
     return counts;
@@ -74,24 +85,58 @@ export async function syncBiwengerLineups(
     }
   }
 
-  await manager.phase(
-    'apply',
+  const proposals = await manager.phase(
+    'compare',
     async () => {
-      for (const { row, biography } of latePlayers) {
-        await savePlayer(db as Pool, seasonId, row, biography, true);
-        manager.countCommitted('latePlayers');
-      }
-      for (const { user, rows, result } of snapshots) {
-        if (rows.some(({ player_id }) => unavailable.has(player_id))) continue;
-        await replaceSnapshot(db as Pool, seasonId, user.id, dbRoundId, rows, result, user);
-        manager.countCommitted('lineupSnapshots');
-        counts.insertedCount += rows.length;
-        counts.acceptedLineups++;
-        if (result) counts.persistedResults++;
-      }
+      const saved = await (dependencies.readSnapshots ?? readLineupSnapshots)(
+        db as Pool,
+        seasonId,
+        dbRoundId,
+        snapshots.map(({ user }) => user.id)
+      );
+      return compareLineups(snapshots, saved, unavailable);
     },
     dbRoundId
   );
+  manager.countProposed('latePlayers', latePlayers.length);
+  manager.countProposed(
+    'lineupSnapshots',
+    proposals.filter((proposal) => proposal.changed && !proposal.reason).length
+  );
+  for (const { row, biography } of latePlayers) {
+    await manager.phase(
+      'apply',
+      () => savePlayer(db as Pool, seasonId, row, biography, true),
+      row.id
+    );
+    manager.countCommitted('latePlayers', 1, row.id);
+  }
+  for (const proposal of proposals) {
+    if (proposal.reason) {
+      manager.warn(
+        `Lineup for manager ${proposal.user.id} in round ${dbRoundId} retained: ${proposal.reason}.`
+      );
+      continue;
+    }
+    if (!proposal.changed) {
+      counts.acceptedLineups++;
+      continue;
+    }
+    const applied = await manager.phase(
+      'apply',
+      () => applyLineupProposal(db as Pool, seasonId, dbRoundId, proposal, replaceSnapshot),
+      proposal.user.id
+    );
+    if (applied === false) {
+      counts.conflicts++;
+      continue;
+    }
+    manager.countCommitted('lineupSnapshots', 1, `${dbRoundId}:${proposal.user.id}`);
+    counts.changed++;
+    counts.insertedCount += proposal.rows.length;
+    counts.acceptedLineups++;
+    if (proposal.result) counts.persistedResults++;
+  }
   return counts;
 }
 

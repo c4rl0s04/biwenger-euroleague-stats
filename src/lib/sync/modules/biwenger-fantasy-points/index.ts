@@ -5,7 +5,7 @@ import {
 } from '../../repositories/sync-queries';
 import { relevantRounds } from '../../rounds';
 import { syncFantasyPoints } from './service';
-import { readBiwengerRoundGames } from '@/features/provider/server';
+import { readBiwengerRoundGames } from './retrieve';
 import { validateBiwengerRoundSeason } from '../../preflight';
 
 export async function run(manager: SyncManager) {
@@ -35,15 +35,23 @@ export async function run(manager: SyncManager) {
     reports: 0,
     playerScores: 0,
     missingScores: 0,
+    changed: 0,
+    conflicts: 0,
+    contradictory: 0,
   };
   if (selected.length) {
     // Single-step recovery and live runs do not execute the catalogue's season-readiness guard.
     const firstRound = rounds[0];
-    const games = await readBiwengerRoundGames(firstRound.id);
-    validateBiwengerRoundSeason({
-      seasonId,
-      games,
-    });
+    const games = await manager.phase(
+      'retrieve',
+      () => readBiwengerRoundGames(firstRound.id),
+      firstRound.id
+    );
+    await manager.phase(
+      'prepare',
+      () => validateBiwengerRoundSeason({ seasonId, games }),
+      firstRound.id
+    );
     for (const round of selected) {
       const result = await syncFantasyPoints(manager, round, {
         fetchRoundGames: (id) =>
@@ -53,6 +61,9 @@ export async function run(manager: SyncManager) {
       counts.reports += result.reports;
       counts.playerScores += result.playerScores;
       counts.missingScores += result.missingScores;
+      counts.changed += result.changed;
+      counts.conflicts += Number(result.conflict);
+      counts.contradictory += result.contradictory;
       if (round.status === 'finished' && result.playerScores === 0) {
         manager.warn(`Completed round ${round.id} returned no usable fantasy scores.`);
       }
@@ -69,9 +80,13 @@ export async function run(manager: SyncManager) {
     summary: 'Biwenger fantasy-point refresh completed.',
     status: !selected.length
       ? ('no_work' as const)
-      : counts.missingScores || !counts.playerScores
-        ? ('pending' as const)
-        : ('updated' as const),
+      : counts.conflicts
+        ? ('conflict' as const)
+        : counts.missingScores || counts.contradictory || !counts.playerScores
+          ? ('pending' as const)
+          : counts.changed
+            ? ('updated' as const)
+            : ('unchanged' as const),
     counts,
   };
 }

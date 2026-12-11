@@ -1,56 +1,59 @@
-import { prepareUserMutations, type UserMutations } from '../../../db/mutations/users';
-import type { SyncManager } from '../../manager';
+import type { Pool } from 'pg';
+import type { UserMutations } from '../../../db/mutations/users';
+import type { SyncManager, SyncStepResult } from '../../manager';
+import { applyColors, writeColors } from './apply';
+import { compareColors } from './compare';
+import { prepareColors } from './prepare';
+import { readActiveMembers } from './retrieve';
 
 export interface UserColorsDependencies {
+  readMembers?: typeof readActiveMembers;
   prepareMutations?: (db: unknown, options: { seasonId: string }) => UserMutations;
 }
 
-/**
- * Ensures every season user has a deterministic color_index between 0 and 12 based on alphabetical ordering.
- */
 export async function syncUserColors(
   manager: SyncManager,
   dependencies: UserColorsDependencies = {}
-) {
-  const db = manager.context.db;
-  const seasonId = manager.context.seasonId;
-  if (!seasonId) {
+): Promise<SyncStepResult & { counts: { users: number; updated: number } }> {
+  const { db, seasonId } = manager.context;
+  if (!seasonId || !db || 'release' in db) {
     throw new Error('Canonical sync season was not resolved before user color assignment.');
   }
 
-  manager.log('Syncing user colors');
-  const mutationsFactory = dependencies.prepareMutations || prepareUserMutations;
-
-  try {
-    const mutations = mutationsFactory(db as any, { seasonId });
-
-    const users = await manager.phase('compare', async () => (await mutations.getAllUsers()).all());
-    const changes = proposeColors(users);
-    if (changes.length)
-      await manager.phase('apply', async () => {
-        for (const { id, color } of changes) await mutations.updateUserColor(color, id);
-      });
-    const updatedCount = changes.length;
-
+  const users = await manager.phase('retrieve', () =>
+    (dependencies.readMembers ?? readActiveMembers)(db as Pool, seasonId)
+  );
+  const desired = await manager.phase('prepare', () => prepareColors(users));
+  const proposal = await manager.phase('compare', () => compareColors(users, desired));
+  const counts = { users: users.length, updated: 0 };
+  if (!proposal.changes.length) {
     return {
-      summary: 'Season-scoped user colors verified.',
-      status: !users.length
-        ? ('no_work' as const)
-        : updatedCount
-          ? ('updated' as const)
-          : ('unchanged' as const),
-      counts: { users: users.length, updated: updatedCount },
+      status: users.length ? 'unchanged' : 'no_work',
+      summary: 'Season user colors verified.',
+      counts,
     };
-  } catch (err: any) {
-    throw new Error('Failed to assign season user colors.', { cause: err });
   }
+
+  manager.countProposed('userColors', proposal.changes.length);
+  const applied = await manager.phase('apply', async () => {
+    if (!dependencies.prepareMutations) return applyColors(db as Pool, seasonId, proposal);
+    await writeColors(dependencies.prepareMutations(db, { seasonId }), proposal);
+    return true;
+  });
+  if (!applied) {
+    return {
+      status: 'conflict',
+      summary: 'Season user colors retained.',
+      reason: 'Season memberships changed',
+      counts,
+    };
+  }
+  manager.countCommitted('userColors', proposal.changes.length);
+  return {
+    status: 'updated',
+    summary: 'Season user colors assigned.',
+    counts: { ...counts, updated: proposal.changes.length },
+  };
 }
 
-/** Compatibility export */
 export const run = syncUserColors;
-
-export function proposeColors(users: { id: string; color_index: number | null }[]) {
-  return users
-    .map((user, index) => ({ id: user.id, color: index % 13, saved: user.color_index }))
-    .filter(({ color, saved }) => color !== saved);
-}

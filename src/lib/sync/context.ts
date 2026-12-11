@@ -19,6 +19,8 @@ export interface SyncExecutionContext {
   euroleague: EuroleagueClient;
   biwenger?: BiwengerCompetitionSnapshot;
   officialSchedule?: OfficialScheduleGame[];
+  fullBoardSeason?: string;
+  completeOwnershipSeason?: string;
 }
 
 export function parseBiwengerCompetition(raw: any): BiwengerCompetitionSnapshot {

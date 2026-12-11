@@ -34,6 +34,8 @@ export function prepareOfficialGameMutations(db: DbClient, seasonId: string) {
     const awayQuarters = metadata?.awayQuarterScores ?? [];
     const played = report?.isPlayed ?? false;
     const isLive = metadata?.isLive ?? false;
+    const confirmedScore =
+      played && !isLive && report?.homeScore != null && report?.awayScore != null;
     const status = isLive ? 'live' : played ? 'finished' : 'scheduled';
     const homeScore =
       (played && !isLive ? report?.homeScore : metadata?.homeScore) ??
@@ -61,8 +63,10 @@ export function prepareOfficialGameMutations(db: DbClient, seasonId: string) {
          status = CASE WHEN matches.status = 'finished' THEN matches.status
                        WHEN matches.status = 'live' AND $3 = 'scheduled' THEN matches.status
                        ELSE $3 END,
-         home_score = COALESCE($4, matches.home_score),
-         away_score = COALESCE($5, matches.away_score),
+         home_score = CASE WHEN matches.status = 'finished' AND NOT $27
+                           THEN COALESCE(matches.home_score, $4) ELSE COALESCE($4, matches.home_score) END,
+         away_score = CASE WHEN matches.status = 'finished' AND NOT $27
+                           THEN COALESCE(matches.away_score, $5) ELSE COALESCE($5, matches.away_score) END,
          home_score_regtime = COALESCE($6, matches.home_score_regtime),
          away_score_regtime = COALESCE($7, matches.away_score_regtime),
          home_q1 = COALESCE($8, matches.home_q1), away_q1 = COALESCE($9, matches.away_q1),
@@ -104,6 +108,7 @@ export function prepareOfficialGameMutations(db: DbClient, seasonId: string) {
         report?.scheduledAt?.toISOString() ?? null,
         metadata?.arenaName ?? null,
         metadata?.arenaCapacity ?? null,
+        confirmedScore,
       ]
     );
     return status;
@@ -187,15 +192,19 @@ export function prepareOfficialGameMutations(db: DbClient, seasonId: string) {
     );
   };
 
-  const persistGameData = async (input: OfficialGameDataInput) => {
+  const persistGameData = async (
+    input: OfficialGameDataInput,
+    writeIdentities?: (client: DbClient) => Promise<boolean>
+  ) => {
     const pool = db as DbClient & { connect?: () => Promise<PoolClient> };
     const client = pool.connect ? await pool.connect() : null;
     const target = (client ?? db) as Queryable;
+    if (writeIdentities && !client) throw new Error('Game identity writes require a transaction.');
     try {
       if (client) await client.query('BEGIN');
       if (input.expectedChecksum !== undefined) {
         const match = await target.query(
-          'SELECT payload_checksum, status, home_score, away_score FROM matches WHERE season_id=$1 AND official_game_code=$2 FOR UPDATE',
+          'SELECT payload_checksum, round_id, status, home_score, away_score FROM matches WHERE season_id=$1 AND official_game_code=$2 FOR UPDATE',
           [seasonId, input.gameCode]
         );
         const current = match.rows[0];
@@ -207,9 +216,17 @@ export function prepareOfficialGameMutations(db: DbClient, seasonId: string) {
         if (
           match.rows.length !== 1 ||
           current.payload_checksum !== input.expectedChecksum ||
+          (input.roundId != null && current.round_id !== input.roundId) ||
           staleLiveReport
         ) {
           if (client) await client.query('ROLLBACK');
+          return 'conflict' as const;
+        }
+      }
+      if (client && writeIdentities) {
+        await client.query('LOCK TABLE official_player_mappings IN SHARE ROW EXCLUSIVE MODE');
+        if (!(await writeIdentities(client))) {
+          await client.query('ROLLBACK');
           return 'conflict' as const;
         }
       }

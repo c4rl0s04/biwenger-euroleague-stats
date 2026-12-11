@@ -30,11 +30,12 @@ function fixture(players = [player(7), player(8)]) {
     context: { db: {}, seasonId: '2026-27' },
     mode: 'routine',
     phase: async (_phase: string, run: () => unknown) => run(),
+    countProposed: vi.fn(),
     countCommitted: vi.fn(),
     log: vi.fn(),
     warn: vi.fn(),
   } as unknown as SyncManager;
-  return { manager, repository, fetchHistory, now: () => now };
+  return { manager, repository, fetchHistory, readState: async () => null, now: () => now };
 }
 
 describe('price history orchestration', () => {

@@ -34,6 +34,8 @@ beforeEach(() => {
     fetchedManagers: 1,
     acceptedLineups: 1,
     persistedResults: 0,
+    conflicts: 0,
+    changed: 1,
   });
 });
 it('retrieves a started pending round between game days even with partial saved rows', async () => {
@@ -99,6 +101,8 @@ it('reports empty standings without treating them as a provider failure', async 
     fetchedManagers: 0,
     acceptedLineups: 0,
     persistedResults: 0,
+    conflicts: 0,
+    changed: 0,
   });
 
   const result = await run(manager as never);

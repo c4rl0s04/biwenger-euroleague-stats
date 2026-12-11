@@ -22,8 +22,12 @@ function manager(mode = 'routine') {
   return {
     mode,
     phase: async (_phase: string, run: () => unknown) => run(),
+    countProposed: vi.fn(),
     countCommitted: vi.fn(),
-    context: { seasonId: '2026-27', db: { query: mocks.query } },
+    context: {
+      seasonId: '2026-27',
+      db: { query: mocks.query, connect: async () => ({ query: mocks.query, release: vi.fn() }) },
+    },
     getBiwengerCompetition: vi.fn().mockResolvedValue({ rounds }),
     resolveRoundId: (round: { id: number }) => round.id,
     warn: vi.fn(),
@@ -46,14 +50,18 @@ it.each(['routine', 'bootstrap'])(
   async (mode) => {
     const result = await run(manager(mode) as never);
     expect(mocks.fetch.mock.calls.map(([id]) => id)).toEqual([1, 2, 3]);
-    expect(result.counts).toEqual({
+    expect(result.counts).toMatchObject({
       selectedRounds: 3,
       rounds: 3,
       reports: 3,
       playerScores: 3,
       missingScores: 0,
     });
-    expect(mocks.query).toHaveBeenCalledTimes(3);
+    expect(
+      mocks.query.mock.calls.filter(([sql]) =>
+        String(sql).includes('INSERT INTO player_round_stats')
+      )
+    ).toHaveLength(3);
   }
 );
 it('live includes a recently finished round and excludes older/future rounds using its own selector', async () => {

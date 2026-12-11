@@ -73,6 +73,8 @@ export const PIPELINE: readonly SyncStepDefinition[] = [
     ],
     modes: ['routine', 'bootstrap'],
     dependencies: ['biwenger-catalog'],
+    // A standalone run can seed official profiles while fantasy identities are pending.
+    persistedRequirements: { 'biwenger-catalog': 'optional' },
     run: syncEuroleagueMasterData,
   },
   {
@@ -82,6 +84,7 @@ export const PIPELINE: readonly SyncStepDefinition[] = [
     writes: ['official_schedule_games'],
     modes: ['routine', 'bootstrap', 'live'],
     dependencies: ['euroleague-master-data'],
+    persistedRequirements: { 'euroleague-master-data': 'provider_fallback' },
     run: syncEuroleaguePostseason,
   },
   {
@@ -91,7 +94,10 @@ export const PIPELINE: readonly SyncStepDefinition[] = [
     writes: ['matches:fantasy_link', 'matches:schedule_initialization'],
     modes: ['routine', 'bootstrap'],
     dependencies: ['biwenger-catalog', 'euroleague-master-data'],
-    persistedRequirements: { 'euroleague-master-data': 'official_teams' },
+    persistedRequirements: {
+      'euroleague-master-data': 'official_teams',
+      'biwenger-catalog': 'provider_fallback',
+    },
     run: syncMatches,
   },
   {
@@ -142,6 +148,10 @@ export const PIPELINE: readonly SyncStepDefinition[] = [
     ],
     modes: ['routine', 'bootstrap', 'live'],
     dependencies: ['biwenger-users', 'match-linking'],
+    persistedRequirements: {
+      'biwenger-users': 'module_validates',
+      'match-linking': 'provider_fallback',
+    },
     run: syncBiwengerLineups,
   },
   {
@@ -151,7 +161,10 @@ export const PIPELINE: readonly SyncStepDefinition[] = [
     writes: ['fichajes', 'transfer_bids', 'finances', 'porras'],
     modes: ['routine', 'bootstrap'],
     dependencies: ['biwenger-catalog', 'biwenger-users'],
-    persistedRequirements: { 'biwenger-users': 'active_managers' },
+    persistedRequirements: {
+      'biwenger-users': 'active_managers',
+      'biwenger-catalog': 'provider_fallback',
+    },
     run: syncBiwengerBoard,
   },
   {
@@ -174,6 +187,10 @@ export const PIPELINE: readonly SyncStepDefinition[] = [
     writes: ['market_listings'],
     modes: ['routine', 'bootstrap'],
     dependencies: ['biwenger-catalog', 'biwenger-users'],
+    persistedRequirements: {
+      'biwenger-catalog': 'fantasy_players',
+      'biwenger-users': 'module_validates',
+    },
     run: syncBiwengerMarket,
   },
   {
@@ -183,15 +200,21 @@ export const PIPELINE: readonly SyncStepDefinition[] = [
     writes: ['tournaments', 'tournament_phases', 'tournament_fixtures', 'tournament_standings'],
     modes: ['routine', 'bootstrap'],
     dependencies: ['biwenger-users'],
+    persistedRequirements: { 'biwenger-users': 'module_validates' },
     run: syncBiwengerTournaments,
   },
   {
     id: 'initial-squads',
     title: 'Initial squads derived from transfer history',
     source: 'database',
-    writes: ['initial_squads'],
+    writes: ['initial_squads', 'sync_meta:initial-squad-coverage'],
     modes: ['bootstrap'],
     dependencies: ['biwenger-board', 'biwenger-squads', 'biwenger-price-history'],
+    persistedRequirements: {
+      'biwenger-board': 'module_validates',
+      'biwenger-squads': 'module_validates',
+      'biwenger-price-history': 'module_validates',
+    },
     run: syncInitialSquads,
   },
   {
@@ -201,6 +224,7 @@ export const PIPELINE: readonly SyncStepDefinition[] = [
     writes: ['user_seasons:color_index'],
     modes: ['bootstrap'],
     dependencies: ['biwenger-users'],
+    persistedRequirements: { 'biwenger-users': 'module_validates' },
     run: syncUserColors,
   },
 ];

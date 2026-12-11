@@ -1,0 +1,383 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { biwengerProviderClient } from '@/features/provider/server';
+import {
+  startDisposablePostgres,
+  type DisposablePostgres,
+} from '../../../../scripts/db/disposable-postgres';
+import { runMigrations } from '../../../../scripts/db/migrate';
+import { createEuroleagueClient } from '../../api/euroleague/runtime';
+import { mapEuroleagueBoxScoreRow } from '../../api/euroleague/box-score.mapper';
+import type { EuroleagueScheduleGame } from '../../api/euroleague/types';
+import { CONFIG } from '../../config';
+import { PIPELINE, SYNC_STEP_IDS } from '../pipeline';
+import { runSync } from '../run-sync';
+
+describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
+  'sync pipeline on PostgreSQL',
+  () => {
+    const season = '2026-27';
+    const date = new Date('2026-10-01T18:00:00Z');
+    const round = { id: 7001, name: 'Jornada 1', status: 'finished' };
+    const endpoints = CONFIG.ENDPOINTS.BIWENGER;
+    const providerLeague = '910';
+    const managerId = '791';
+    const officialGameCode = 901;
+    const portraitUrl = 'https://example.test/nick.png';
+    let local: DisposablePostgres;
+
+    beforeAll(async () => {
+      local = await startDisposablePostgres();
+      await runMigrations(local.pool);
+      vi.stubEnv('SEASON_ID', season);
+      vi.stubEnv('EUROLEAGUE_SEASON_CODE', 'E2026');
+      vi.stubEnv('BIWENGER_LEAGUE_ID', providerLeague);
+      vi.stubEnv('BIWENGER_USER_ID', managerId);
+      vi.stubEnv('BIWENGER_TOKEN', 'fixture-token');
+      await local.pool.query(`
+      UPDATE seasons SET status = 'frozen', is_sync_enabled = false WHERE id = '2025-26';
+      INSERT INTO seasons (id, name, status, starts_at, is_sync_enabled, source_league_id, euroleague_code)
+      VALUES ('2026-27', 'Fixture', 'active', '2026-09-01', true, '910', 'E2026');
+      INSERT INTO official_player_mappings
+        (season_id, provider, provider_player_code, provider_name, provider_team_code, image_url, raw_payload, status, match_method, confidence)
+      VALUES ('2026-27', 'euroleague_advanced', 'P015244', 'SMITH JR, NICK', 'MAD',
+        '${portraitUrl}', '{"website_image":{"source":"euroleague_website"}}', 'review_required', 'unresolved', 0);
+    `);
+    }, 120000);
+
+    afterAll(async () => {
+      vi.restoreAllMocks();
+      vi.unstubAllEnvs();
+      await local?.cleanup();
+    });
+
+    it('runs all 15 real steps, reuses persisted prerequisites and replays without changing fantasy points', async () => {
+      const nick = 42134;
+      const powell = 910002;
+      const competition = {
+        data: {
+          teams: { 9101: { name: 'Real Madrid' }, 9102: { name: 'Barcelona' } },
+          players: {
+            [nick]: { name: 'SMITH JR.', teamID: 9101, position: 1, price: 2500000 },
+            [powell]: { name: 'Dwight Powell', teamID: 9102, position: 1, price: 3000000 },
+          },
+          rounds: [round],
+        },
+      };
+      const game = {
+        id: officialGameCode,
+        date: date.getTime() / 1000,
+        home: { id: 9101, reports: [{ player: { id: nick }, points: 0 }] },
+        away: { id: 9102, reports: [{ player: { id: powell }, points: 15 }] },
+      };
+      const lookup = new Map<string, unknown>([
+        [endpoints.COMPETITION_DATA, competition],
+        [
+          endpoints.PLAYER_DETAILS(nick),
+          { data: { id: nick, country: 'US', height: 190, prices: [[260901, 2500000]] } },
+        ],
+        [endpoints.PLAYER_DETAILS(powell), { data: { id: powell, prices: [[260901, 3000000]] } }],
+        [endpoints.ROUND_GAMES(round.id), { data: { games: [game] } }],
+        [
+          endpoints.LEAGUE_STANDINGS(providerLeague),
+          { data: { standings: [{ id: managerId, name: 'Manager' }] } },
+        ],
+        [
+          endpoints.ROUND_LEAGUE(round.id),
+          {
+            data: {
+              round: {
+                standings: [
+                  {
+                    id: managerId,
+                    name: 'Manager',
+                    lineup: { players: [nick, powell], captain: nick, points: 15, count: 2 },
+                  },
+                ],
+              },
+              fixtures: [{ tournament: { id: 41, name: 'Cup' } }],
+            },
+          },
+        ],
+        [endpoints.USER_PLAYERS(managerId), { data: { players: [{ id: nick }, { id: powell }] } }],
+        [
+          endpoints.LEAGUE_BOARD(providerLeague, 0, 50),
+          {
+            data: [
+              {
+                type: 'transfer',
+                date: game.date,
+                content: [{ player: powell, amount: 3000000, to: { name: 'Manager' } }],
+              },
+            ],
+          },
+        ],
+        [
+          endpoints.MARKET(providerLeague),
+          { data: { sales: [{ player: { id: nick }, price: 2500000 }] } },
+        ],
+        [
+          '/tournaments/41',
+          {
+            data: {
+              id: 41,
+              name: 'Cup',
+              phases: { league: { name: 'League' } },
+              rounds: [{ type: 'league', fixtures: [{ id: 51, home: { id: managerId } }] }],
+            },
+          },
+        ],
+      ]);
+      vi.spyOn(biwengerProviderClient, 'query').mockImplementation(async (endpoint) => {
+        if (!lookup.has(endpoint)) throw new Error(`Unexpected fixture endpoint: ${endpoint}`);
+        return lookup.get(endpoint) as never;
+      });
+
+      const euroleague = createEuroleagueClient();
+      const schedule: EuroleagueScheduleGame = {
+        gameCode: officialGameCode,
+        gameId: 'E2026_901',
+        seasonYear: 2026,
+        roundNumber: 1,
+        roundCode: 'RS',
+        phase: 'Regular Season',
+        homeTeamCode: 'MAD',
+        awayTeamCode: 'BAR',
+        homeTeamName: 'Real Madrid',
+        awayTeamName: 'Barcelona',
+        scheduledAt: date,
+        arenaCode: 'MAD1',
+        arenaName: 'Fixture arena',
+        arenaCapacity: 1000,
+        isDateConfirmed: true,
+        isTimeConfirmed: true,
+        isPlayed: true,
+        raw: {},
+      };
+      const getSchedule = vi.spyOn(euroleague, 'getSchedule').mockResolvedValue([schedule]);
+      vi.spyOn(euroleague, 'getStandings').mockResolvedValue([
+        {
+          roundNumber: 1,
+          teamCode: 'MAD',
+          teamName: 'Real Madrid',
+          crestUrl: null,
+          position: 1,
+          gamesPlayed: 1,
+          gamesWon: 1,
+          gamesLost: 0,
+          pointsFor: 80,
+          pointsAgainst: 72,
+          raw: {},
+        },
+      ]);
+      vi.spyOn(euroleague, 'getPlayerProfiles').mockResolvedValue([
+        {
+          playerCode: 'P015244',
+          playerName: 'SMITH JR, NICK',
+          teamCode: 'MAD',
+          teamName: 'Real Madrid',
+          imageUrl: null,
+          teamImageUrl: null,
+          age: 22,
+          raw: {},
+        },
+        {
+          playerCode: 'P000901',
+          playerName: 'POWELL, DWIGHT',
+          teamCode: 'BAR',
+          teamName: 'Barcelona',
+          imageUrl: null,
+          teamImageUrl: null,
+          age: 35,
+          raw: {},
+        },
+      ]);
+      vi.spyOn(euroleague, 'getGameReport').mockResolvedValue({
+        gameCode: officialGameCode,
+        roundNumber: 1,
+        phase: 'RS',
+        homeTeamCode: 'MAD',
+        awayTeamCode: 'BAR',
+        homeScore: 80,
+        awayScore: 72,
+        scheduledAt: date,
+        isPlayed: true,
+        homeCrestUrl: null,
+        awayCrestUrl: null,
+        raw: {},
+      });
+      vi.spyOn(euroleague, 'getGameMetadata').mockResolvedValue(null);
+      vi.spyOn(euroleague, 'getPlayByPlay').mockResolvedValue([]);
+      vi.spyOn(euroleague, 'getShots').mockResolvedValue([]);
+      const getBoxScore = vi.spyOn(euroleague, 'getPlayerBoxScore').mockResolvedValue([
+        mapEuroleagueBoxScoreRow(
+          {
+            Player_ID: 'P015244',
+            Player: 'SMITH JR, NICK',
+            Team: 'MAD',
+            Minutes: '12:00',
+            Points: 8,
+          },
+          officialGameCode
+        ),
+      ]);
+      const runtime = { db: local.pool, euroleague };
+
+      const preview = await runSync(
+        { mode: 'routine', season, step: 'euroleague-master-data', previewPlayerMappings: true },
+        runtime
+      );
+      expect(preview.steps[0]).toMatchObject({ status: 'pending', counts: { pendingPlayers: 2 } });
+      expect(
+        (
+          await local.pool.query(
+            'SELECT COUNT(*)::int AS n FROM official_player_mappings WHERE season_id = $1',
+            [season]
+          )
+        ).rows[0].n
+      ).toBe(1);
+
+      const bootstrap = await runSync({ mode: 'bootstrap', season }, runtime);
+      expect(bootstrap.steps.map((step) => step.stepId)).toEqual(SYNC_STEP_IDS);
+      expect(
+        bootstrap.steps
+          .map(({ stepId, status, reason }) => [stepId, status, reason])
+          .filter(([, status]) =>
+            ['failed', 'blocked', 'pending', 'conflict'].includes(String(status))
+          )
+      ).toEqual([]);
+      expect(bootstrap.status).toBe('completed');
+      expect(getSchedule).toHaveBeenCalledTimes(2);
+      const getStats = async () =>
+        (
+          await local.pool.query(
+            `SELECT p.player_id, o.provider_player_code, o.image_url, o.match_method, s.fantasy_points, s.points
+       FROM player_seasons p JOIN official_player_mappings o USING (season_id, player_id)
+       JOIN player_round_stats s USING (season_id, player_id)
+       WHERE p.season_id = $1 ORDER BY p.player_id`,
+            [season]
+          )
+        ).rows;
+      const expected = [
+        {
+          player_id: nick,
+          provider_player_code: 'P015244',
+          image_url: portraitUrl,
+          match_method: 'exact_surname_team',
+          fantasy_points: 0,
+          points: 8,
+        },
+        {
+          player_id: powell,
+          provider_player_code: 'P000901',
+          image_url: null,
+          match_method: 'exact_name_team',
+          fantasy_points: 15,
+          points: null,
+        },
+      ];
+      expect(await getStats()).toEqual(expected);
+      expect(
+        (
+          await local.pool.query(
+            'SELECT player_id, price FROM initial_squads WHERE season_id = $1',
+            [season]
+          )
+        ).rows
+      ).toEqual([{ player_id: nick, price: 2500000 }]);
+
+      const routine = await runSync({ mode: 'routine', season }, runtime);
+      expect(routine.status).toBe('completed');
+      expect(
+        routine.steps.find(({ stepId }) => stepId === 'biwenger-fantasy-points')
+      ).toMatchObject({
+        status: 'unchanged',
+        counts: { changed: 0 },
+      });
+      const isolated = await runSync(
+        { mode: 'bootstrap', season, step: 'initial-squads' },
+        runtime
+      );
+      expect(isolated.steps[0].status).toBe('unchanged');
+      const live = await runSync({ mode: 'live', season }, runtime);
+      expect(live.status).toBe('completed');
+      expect(live.steps.map(({ stepId }) => stepId)).toEqual(
+        PIPELINE.filter((step) => step.modes.includes('live')).map((step) => step.id)
+      );
+      const replay = await runSync(
+        { mode: 'routine', season, step: 'euroleague-games', forceGame: officialGameCode },
+        runtime
+      );
+      expect(replay.steps[0].status).toBe('updated');
+      expect(await getStats()).toEqual(expected);
+
+      getSchedule.mockResolvedValue([
+        { ...schedule, scheduledAt: new Date('2026-10-02T18:00:00Z'), isPlayed: false },
+      ]);
+      await runSync({ mode: 'routine', season, step: 'euroleague-master-data' }, runtime);
+      expect(
+        (
+          await local.pool.query(
+            'SELECT status, home_score, away_score FROM matches WHERE season_id = $1',
+            [season]
+          )
+        ).rows
+      ).toEqual([{ status: 'finished', home_score: 80, away_score: 72 }]);
+      expect(await getStats()).toEqual(expected);
+
+      await local.pool.query(`
+        INSERT INTO players (id, name, euroleague_code) VALUES (910003, 'Late player', 'P002202');
+        INSERT INTO player_seasons (season_id, player_id, team_id) VALUES ('2026-27', 910003, 9101);
+      `);
+      getBoxScore.mockResolvedValueOnce([
+        mapEuroleagueBoxScoreRow(
+          { Player_ID: 'P002202', Player: 'Late player', Team: 'MAD', Points: 2147483648 },
+          officialGameCode
+        ),
+      ]);
+      const failedWrite = await runSync(
+        { mode: 'routine', season, step: 'euroleague-games', forceGame: officialGameCode },
+        runtime
+      );
+      expect(failedWrite.steps[0]).toMatchObject({
+        status: 'failed',
+        reason: 'apply',
+        proposed: { games: 1, identityMappings: 1 },
+        committed: {},
+      });
+      expect(
+        (
+          await local.pool.query(
+            "SELECT player_id FROM official_player_mappings WHERE season_id = $1 AND provider_player_code = 'P002202'",
+            [season]
+          )
+        ).rows
+      ).toEqual([]);
+      expect(await getStats()).toEqual(expected);
+
+      const savedInitial = await local.pool.query(
+        'SELECT player_id, price FROM initial_squads WHERE season_id = $1',
+        [season]
+      );
+      await local.pool.query(
+        'UPDATE market_values SET price = price + 1 WHERE season_id = $1 AND player_id = $2',
+        [season, nick]
+      );
+      const staleCoverage = await runSync(
+        { mode: 'bootstrap', season, step: 'initial-squads' },
+        runtime
+      );
+      expect(staleCoverage.steps[0]).toMatchObject({
+        status: 'blocked',
+        reason: expect.stringContaining('verify ownership'),
+      });
+      expect(
+        (
+          await local.pool.query(
+            'SELECT player_id, price FROM initial_squads WHERE season_id = $1',
+            [season]
+          )
+        ).rows
+      ).toEqual(savedInitial.rows);
+    }, 30000);
+  }
+);

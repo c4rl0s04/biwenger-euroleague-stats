@@ -23,7 +23,7 @@ describe('syncMatches', () => {
         return { rows: [], rowCount: 1 };
       }),
       connect: async () => ({
-        query: vi.fn(),
+        query: db.query,
         release: vi.fn(),
       }),
     };
@@ -46,6 +46,7 @@ describe('syncMatches', () => {
     },
     resolveRoundId: (round) => round.dbId || round.id,
     phase: async (_phase, run) => run(),
+    countProposed: vi.fn(),
     countCommitted: vi.fn(),
     warn: vi.fn(),
     log: vi.fn(),

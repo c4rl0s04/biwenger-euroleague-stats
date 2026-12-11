@@ -110,6 +110,7 @@ export async function run(
       ) {
         continue;
       }
+      manager.countProposed('tournaments', 1);
       const applied = await manager.phase(
         'apply',
         () => applyTournament(manager.context.db, seasonId, plan, dependencies.prepareMutations),
@@ -119,7 +120,7 @@ export async function run(
         conflicts++;
         continue;
       }
-      manager.countCommitted('tournaments');
+      manager.countCommitted('tournaments', 1, tId);
 
       manager.log(`Synced ${prepared.tournament.name}`);
       synchronized++;

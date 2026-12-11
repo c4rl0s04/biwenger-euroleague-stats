@@ -1,116 +1,72 @@
 import type { Pool } from 'pg';
-import { getSeasonStartDate } from '../../repositories/sync-queries';
-import {
-  readInitialSquads,
-  replaceInitialSquads,
-  sameInitialSquads,
-} from '../../../db/mutations/initial-squads';
-import {
-  prepareUserMutations,
-  type DbClient,
-  type InsertInitialSquadParams,
-} from '../../../db/mutations/users';
 import type { SyncManager, SyncStepResult } from '../../manager';
-import { simulateBacktracking } from './prepare';
-
-type InitialSquadInputs = Pick<
-  ReturnType<typeof prepareUserMutations>,
-  'getAllUsers' | 'getPlayersOwnedByUser' | 'getTransfersForBacktracking' | 'getInitialPrice'
->;
+import {
+  initialSquadInputHash,
+  readInitialSquadCoverage,
+  readInitialSquads,
+} from '../../repositories/initial-squads';
+import { applyInitialSquads } from './apply';
+import { compareInitialSquads } from './compare';
+import { prepareInitialSquads } from './prepare';
+import { readInitialSquadInputs } from './retrieve';
 
 export interface BacktrackerDependencies {
-  prepareMutations?: (db: DbClient, options: { seasonId: string }) => InitialSquadInputs;
+  readInputs?: typeof readInitialSquadInputs;
+  readCoverage?: typeof readInitialSquadCoverage;
   readSnapshot?: typeof readInitialSquads;
-  publish?: typeof replaceInitialSquads;
-  seasonStartDate?: string;
+  publish?: typeof applyInitialSquads;
 }
 
 export async function run(
   manager: SyncManager,
   dependencies: BacktrackerDependencies = {}
 ): Promise<SyncStepResult> {
-  const { db, seasonId } = manager.context;
-  if (!seasonId || !db) {
+  const { db, seasonId, fullBoardSeason, completeOwnershipSeason } = manager.context;
+  if (!seasonId || !db || 'release' in db) {
     throw new Error('Canonical sync season was not resolved before initial squads inference.');
   }
-  const inputs = (dependencies.prepareMutations ?? prepareUserMutations)(db as DbClient, {
-    seasonId,
-  });
-  const start =
-    dependencies.seasonStartDate ??
-    (await manager.phase('compare', () => getSeasonStartDate(seasonId, db)));
-  if (!start)
-    return {
-      status: 'blocked',
-      summary: 'Initial squads retained.',
-      reason: 'Missing season start date',
-      counts: { users: 0, players: 0 },
-    };
-
-  const source = await manager.phase('retrieve', async () => {
-    const users = (await inputs.getAllUsers()).all() as { id: string; name: string }[];
-    const squads = new Map<string, Set<number>>();
-    for (const user of users) {
-      const owned = await inputs.getPlayersOwnedByUser(user.id);
-      squads.set(String(user.id), new Set(owned.map((row) => row.player_id)));
-    }
-    return { users, squads, transfers: await inputs.getTransfersForBacktracking() };
-  });
-  const inferred = await manager.phase('prepare', () =>
-    simulateBacktracking(
-      source.squads,
-      new Map(source.users.map((user) => [user.name, String(user.id)])),
-      source.transfers
-    )
+  const pool = db as Pool;
+  const inputs = await manager.phase('retrieve', () =>
+    (dependencies.readInputs ?? readInitialSquadInputs)(pool, seasonId)
   );
+  const prepared = await manager.phase('prepare', () => prepareInitialSquads(inputs));
   const proposal = await manager.phase('compare', async () => {
-    const rows: InsertInitialSquadParams[] = [];
-    let missingPrices = 0;
-    for (const user of source.users) {
-      for (const playerId of Array.from(inferred.get(String(user.id)) ?? [])) {
-        const price = await inputs.getInitialPrice(playerId, start);
-        if (!price) {
-          missingPrices++;
-          continue;
-        }
-        rows.push({ user_id: String(user.id), player_id: playerId, price: price.price });
-      }
-    }
-    const expected = await (dependencies.readSnapshot ?? readInitialSquads)(db, seasonId);
-    return { rows, missingPrices, expected };
+    const [expected, coverage] = await Promise.all([
+      (dependencies.readSnapshot ?? readInitialSquads)(pool, seasonId),
+      (dependencies.readCoverage ?? readInitialSquadCoverage)(pool, seasonId),
+    ]);
+    return compareInitialSquads(prepared, expected, {
+      start: inputs.start,
+      inputHash: initialSquadInputHash(inputs),
+      coverage,
+      refreshed: fullBoardSeason === seasonId && completeOwnershipSeason === seasonId,
+    });
   });
-  const counts = { users: source.users.length, players: proposal.rows.length };
-  if (!proposal.rows.length || proposal.missingPrices) {
+  const counts = { users: inputs.users.length, players: proposal.rows.length };
+  if (proposal.reason) {
     return {
       status: 'blocked',
       summary: 'Initial squads retained.',
-      reason: proposal.missingPrices
-        ? 'Missing opening prices'
-        : 'Missing evidence for an empty initial roster',
-      counts: { ...counts, missingPrices: proposal.missingPrices },
+      reason: proposal.reason,
+      counts: { ...counts, missingPrices: prepared.missingPrices },
     };
   }
-  if (sameInitialSquads(proposal.expected, proposal.rows)) {
+  if (!proposal.changed && !proposal.record) {
     return { status: 'unchanged', summary: 'Initial squads unchanged.', counts };
   }
+  manager.countProposed('initialSquadSnapshots', proposal.changed ? 1 : 0);
+  manager.countProposed('initialSquadCoverage', proposal.record ? 1 : 0);
   const applied = await manager.phase('apply', () =>
-    (dependencies.publish ?? replaceInitialSquads)(
-      db as Pool,
-      seasonId,
-      proposal.rows,
-      proposal.expected
-    )
+    (dependencies.publish ?? applyInitialSquads)(pool, seasonId, proposal)
   );
-  return applied
-    ? {
-        status: 'updated',
-        summary: 'Initial squads inferred from ownership and transfer history.',
-        counts,
-      }
-    : {
-        status: 'conflict',
-        summary: 'Initial squads retained.',
-        reason: 'Saved snapshot changed during comparison',
-        counts,
-      };
+  if (!applied) {
+    return {
+      status: 'conflict',
+      summary: 'Initial squads retained.',
+      reason: 'Saved inputs or snapshot changed',
+      counts,
+    };
+  }
+  manager.countCommitted(proposal.changed ? 'initialSquadSnapshots' : 'initialSquadCoverage');
+  return { status: 'updated', summary: 'Initial squads and coverage verified.', counts };
 }

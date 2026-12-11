@@ -5,6 +5,7 @@ import {
 } from '../../../../scripts/db/disposable-postgres';
 import { runMigrations } from '../../../../scripts/db/migrate';
 import { createPriceHistoryRepository } from './price-history';
+import { createPriceHistoryMutations } from '../../db/mutations/price-history';
 import { priceHistoryCheckpointKey } from '../price-history';
 import { preparePlayerMutations } from '../../db/mutations/players';
 
@@ -37,7 +38,10 @@ describe.skipIf(process.env.RUN_PRICE_HISTORY_DB_TESTS !== 'true')(
     });
 
     it('corrects stale September 24, fills September 25 and preserves other facts on rerun', async () => {
-      const repo = createPriceHistoryRepository(local.pool);
+      const repo = {
+        ...createPriceHistoryRepository(local.pool),
+        ...createPriceHistoryMutations(local.pool),
+      };
       const prices = [
         { date: '2026-09-24', price: 1740000 },
         { date: '2026-09-25', price: 1850000 },
@@ -99,7 +103,10 @@ describe.skipIf(process.env.RUN_PRICE_HISTORY_DB_TESTS !== 'true')(
     });
 
     it('rolls back price writes when checkpoint persistence fails', async () => {
-      const repo = createPriceHistoryRepository(local.pool);
+      const repo = {
+        ...createPriceHistoryRepository(local.pool),
+        ...createPriceHistoryMutations(local.pool),
+      };
       await local.pool.query(`ALTER TABLE sync_meta ADD CONSTRAINT reject_test_checkpoint
       CHECK (key <> 'biwenger-price-history:v1:2026-27:900002')`);
       try {
@@ -131,7 +138,10 @@ describe.skipIf(process.env.RUN_PRICE_HISTORY_DB_TESTS !== 'true')(
     });
 
     it('checkpoints a valid empty response without deleting existing prices', async () => {
-      const repo = createPriceHistoryRepository(local.pool);
+      const repo = {
+        ...createPriceHistoryRepository(local.pool),
+        ...createPriceHistoryMutations(local.pool),
+      };
       expect(await repo.reconcile('2026-27', 900001, [], bounds, checkedAt)).toEqual({
         inserted: 0,
         corrected: 0,
@@ -146,7 +156,10 @@ describe.skipIf(process.env.RUN_PRICE_HISTORY_DB_TESTS !== 'true')(
       ).toBe(5);
     });
     it('invalidates only selected season/player checkpoints without touching history or other metadata', async () => {
-      const repo = createPriceHistoryRepository(local.pool);
+      const repo = {
+        ...createPriceHistoryRepository(local.pool),
+        ...createPriceHistoryMutations(local.pool),
+      };
       const otherSeasonKey = priceHistoryCheckpointKey('2025-26', 900001);
       await local.pool.query('INSERT INTO sync_meta (key, value, updated_at) VALUES ($1, $2, $3)', [
         otherSeasonKey,

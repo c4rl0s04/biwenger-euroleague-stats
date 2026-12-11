@@ -47,7 +47,7 @@ export interface UpsertTeamParams {
 
 export interface PlayerMutations {
   upsertPlayer: (params: UpsertPlayerParams, ensureOnly?: boolean) => Promise<void>;
-  updatePlayerDetails: (params: UpdatePlayerDetailsParams) => Promise<void>;
+  updatePlayerDetails: (params: UpdatePlayerDetailsParams) => Promise<boolean>;
   getLastDate: (playerId: number) => Promise<{ last_date: Date | string } | undefined>;
   getPlayerBioStatus: (
     playerId: number
@@ -143,13 +143,14 @@ export function preparePlayerMutations(
             OR (weight IS NULL AND $3::int IS NOT NULL)
             OR (NULLIF(btrim(country), '') IS NULL AND $5::text IS NOT NULL))
       `;
-      await db.query(sql, [
+      const result = await db.query(sql, [
         params.birth_date,
         params.height,
         params.weight,
         params.id,
         params.country,
       ]);
+      return (result.rowCount ?? 0) > 0;
     },
 
     // Get Last Market Value Date (for incremental sync)

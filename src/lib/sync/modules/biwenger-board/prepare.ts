@@ -1,3 +1,4 @@
+import type { BiwengerBoardPage } from '../../../api/biwenger-board';
 import type { InsertFinanceParams, InsertPorraParams } from '../../../db/mutations/market';
 
 export function prepareBoardPayments(
@@ -87,3 +88,27 @@ export function prepareBoardPredictions(
       };
     });
 }
+
+export function prepareBoardPage(page: BiwengerBoardPage, cutoff: Date) {
+  if (!Array.isArray(page.data))
+    throw new Error('Biwenger board page does not contain an event list.');
+  const events = [];
+  let reachedCutoff = false;
+  for (const event of page.data) {
+    if (
+      !Number.isSafeInteger(event.date) ||
+      event.date <= 0 ||
+      !Number.isFinite(new Date(event.date * 1000).getTime())
+    ) {
+      throw new Error('Invalid Biwenger board event date.');
+    }
+    if (event.date * 1000 < cutoff.getTime()) {
+      reachedCutoff = true;
+      break;
+    }
+    events.push(event);
+  }
+  return { events, reachedCutoff, received: page.data.length };
+}
+
+export { interpretBoardTransfer } from '../../../api/biwenger-board-transfer';

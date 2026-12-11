@@ -6,6 +6,7 @@ describe('User Colors Service', () => {
     const manager: any = {
       context: { db: {} },
       phase: async (_phase: string, run: () => unknown) => run(),
+      countProposed: vi.fn(),
       countCommitted: vi.fn(),
       log: vi.fn(),
     };
@@ -23,12 +24,14 @@ describe('User Colors Service', () => {
     const manager: any = {
       context: { db: {}, seasonId: '2025-26' },
       phase: async (_phase: string, run: () => unknown) => run(),
+      countProposed: vi.fn(),
       countCommitted: vi.fn(),
       log: vi.fn(),
     };
 
     const result = await syncUserColors(manager, {
       prepareMutations: () => mockMutations,
+      readMembers: async () => (await mockMutations.getAllUsers()).all(),
     });
 
     expect(result.counts).toEqual({ users: 0, updated: 0 });
@@ -51,12 +54,14 @@ describe('User Colors Service', () => {
     const manager: any = {
       context: { db: {}, seasonId: '2025-26' },
       phase: async (_phase: string, run: () => unknown) => run(),
+      countProposed: vi.fn(),
       countCommitted: vi.fn(),
       log: vi.fn(),
     };
 
     const result = await syncUserColors(manager, {
       prepareMutations: () => mockMutations,
+      readMembers: async () => (await mockMutations.getAllUsers()).all(),
     });
 
     expect(mockUpdateUserColor).toHaveBeenCalledTimes(2);

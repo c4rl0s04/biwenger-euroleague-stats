@@ -61,13 +61,10 @@ describe('Biwenger Catalog Service', () => {
       const manager: any = {
         context: { db: mockDb, seasonId: '2025-26' },
         phase: async (_phase: string, run: () => unknown) => run(),
+        countProposed: vi.fn(),
         countCommitted: vi.fn(),
         log: vi.fn(),
-        setBiwengerCompetition: vi.fn((raw) => ({
-          players: raw.data.players,
-          teams: raw.data.teams,
-          rounds: raw.data.rounds,
-        })),
+        useBiwengerCompetition: vi.fn(),
       };
 
       const mockDependencies = {

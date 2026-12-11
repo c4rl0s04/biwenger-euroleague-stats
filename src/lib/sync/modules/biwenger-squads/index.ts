@@ -1,23 +1,16 @@
 import type { Pool } from 'pg';
-import { inTransaction } from '../../../db/transaction';
-import { readSeasonOwnership, sameOwnership } from '../../repositories/ownership';
-import { z } from 'zod';
-import { biwengerFetch } from '../../../api/biwenger-client';
-import { CONFIG } from '../../../config';
+import { readSeasonOwnership } from '../../repositories/ownership';
 import { prepareUserMutations } from '../../../db/mutations/users';
 import type { SyncManager } from '../../manager';
-
-const squadResponse = z.object({
-  data: z.object({ players: z.array(z.object({ id: z.int32().positive() })) }),
-});
-
-export interface BiwengerSquadsDependencies {
-  fetch: (endpoint: string) => Promise<unknown>;
-}
-
-export const defaultSquadsDependencies: BiwengerSquadsDependencies = {
-  fetch: biwengerFetch,
-};
+import { applyOwnership } from './apply';
+import { compareOwnership } from './compare';
+import { prepareOwnership } from './prepare';
+import {
+  defaultSquadsDependencies,
+  retrieveSquads,
+  type BiwengerSquadsDependencies,
+} from './retrieve';
+export { defaultSquadsDependencies, type BiwengerSquadsDependencies } from './retrieve';
 
 export interface BiwengerSquadsSyncResult {
   summary: string;
@@ -54,43 +47,24 @@ export async function syncBiwengerSquads(
     };
   }
 
-  const received = await manager.phase('retrieve', async () => {
-    const squads: { userId: string; payload: unknown }[] = [];
-    for (const { id } of users) {
-      try {
-        squads.push({
-          userId: id,
-          payload: await dependencies.fetch(CONFIG.ENDPOINTS.BIWENGER.USER_PLAYERS(id)),
-        });
-      } catch (cause) {
-        throw new Error(`Failed to synchronize squad for user ${id}.`, { cause });
-      }
-    }
-    return squads;
-  });
+  const received = await manager.phase('retrieve', () => retrieveSquads(users, dependencies));
   const ownership = await manager.phase('prepare', () => prepareOwnership(received));
-  const current = await manager.phase('compare', () => readSeasonOwnership(db, seasonId));
+  const proposal = await manager.phase('compare', async () =>
+    compareOwnership(users, await readSeasonOwnership(db, seasonId), ownership)
+  );
+  manager.countProposed('ownershipSnapshots', proposal.changed ? 1 : 0);
   const counts = { users: users.length, playersOwned: ownership.length };
-  if (sameOwnership(current, ownership)) {
+  if (!proposal.changed) {
+    manager.context.completeOwnershipSeason = seasonId;
     return { status: 'unchanged', summary: 'Current Biwenger ownership verified.', counts };
   }
   const applied = await manager.phase('apply', () =>
-    inTransaction(db as Pool, async (client) => {
-      await client.query('LOCK TABLE user_seasons IN SHARE MODE');
-      await client.query('LOCK TABLE player_seasons IN SHARE ROW EXCLUSIVE MODE');
-      const writer = prepareUserMutations(client, { seasonId });
-      const memberships = (await writer.getAllUsers()).all();
-      const expectedUsers = new Set(users.map(({ id }) => id));
-      if (
-        memberships.length !== expectedUsers.size ||
-        memberships.some(({ id }) => !expectedUsers.has(id))
-      )
-        return false;
-      if (!sameOwnership(current, await readSeasonOwnership(client, seasonId))) return false;
-      await writer.replaceSeasonOwnership(ownership);
-      return true;
-    })
+    applyOwnership(db as Pool, seasonId, proposal)
   );
+  if (applied) {
+    manager.context.completeOwnershipSeason = seasonId;
+    manager.countCommitted('ownershipSnapshots');
+  }
   return applied
     ? { status: 'updated', summary: 'Current Biwenger ownership synchronized.', counts }
     : {
@@ -99,26 +73,6 @@ export async function syncBiwengerSquads(
         reason: 'Season memberships or ownership changed during comparison',
         counts,
       };
-}
-
-export function prepareOwnership(received: { userId: string; payload: unknown }[]) {
-  const ownership = new Map<number, string>();
-  for (const { userId, payload } of received) {
-    const squad = squadResponse.safeParse(payload);
-    if (!squad.success) throw new Error(`Failed to synchronize squad for user ${userId}.`);
-    for (const { id } of squad.data.data.players) {
-      const owner = ownership.get(id);
-      if (owner !== undefined && owner !== userId) {
-        throw new Error(`Failed to synchronize squad for user ${userId}.`, {
-          cause: new Error('Biwenger returned the same player in multiple squads.'),
-        });
-      }
-      ownership.set(id, userId);
-    }
-  }
-  return Array.from(ownership, ([player_id, owner_id]) => ({ player_id, owner_id })).sort(
-    (a, b) => a.player_id - b.player_id
-  );
 }
 
 export const run = syncBiwengerSquads;

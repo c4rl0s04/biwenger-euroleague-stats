@@ -39,6 +39,9 @@ export interface SyncRunResult {
     durationMs: number;
     reason?: string;
     counts?: Record<string, number>;
+    proposed?: Record<string, number>;
+    committed?: Record<string, number>;
+    committedUnits?: { kind: string; id: string | number; count: number }[];
     phases: {
       phase: SyncPhase;
       unitId?: string | number;
@@ -63,7 +66,9 @@ export interface SyncStepDefinition {
   writes: readonly string[];
   modes: readonly SyncMode[];
   dependencies: readonly string[];
-  persistedRequirements?: Readonly<Record<string, PersistedRequirement>>;
+  persistedRequirements?: Readonly<
+    Record<string, PersistedRequirement | 'provider_fallback' | 'module_validates' | 'optional'>
+  >;
   run: (manager: SyncManager) => Promise<SyncStepResult | void>;
 }
 
@@ -87,7 +92,10 @@ export class SyncManager {
   private readonly runtime?: SyncRuntime;
   private currentStepId?: string;
   private readonly runId = randomUUID();
+  private proposed: Record<string, number> = {};
   private committed: Record<string, number> = {};
+  private committedUnits: NonNullable<SyncRunResult['steps'][number]['committedUnits']> = [];
+  private failures = new Map<unknown, { phase: SyncPhase; unitId?: string | number }>();
   private phases: SyncRunResult['steps'][number]['phases'] = [];
 
   constructor(
@@ -124,7 +132,10 @@ export class SyncManager {
   }
 
   setBiwengerCompetition(raw: unknown): BiwengerCompetitionSnapshot {
-    const snapshot = parseBiwengerCompetition(raw);
+    return this.useBiwengerCompetition(parseBiwengerCompetition(raw));
+  }
+
+  useBiwengerCompetition(snapshot: BiwengerCompetitionSnapshot): BiwengerCompetitionSnapshot {
     this.context.biwenger = snapshot;
     this.roundIds = canonicalRoundIds(snapshot.rounds);
     return snapshot;
@@ -173,8 +184,13 @@ export class SyncManager {
     });
   }
 
-  countCommitted(unit: string, amount = 1): void {
+  countProposed(unit: string, amount: number): void {
+    this.proposed[unit] = (this.proposed[unit] ?? 0) + amount;
+  }
+
+  countCommitted(unit: string, amount = 1, unitId?: string | number): void {
     this.committed[unit] = (this.committed[unit] ?? 0) + amount;
+    if (unitId !== undefined) this.committedUnits.push({ kind: unit, id: unitId, count: amount });
   }
 
   async phase<T>(
@@ -188,6 +204,9 @@ export class SyncManager {
       const result = await execute();
       status = 'completed';
       return result;
+    } catch (error) {
+      this.failures.set(error, { phase, unitId });
+      throw error;
     } finally {
       const record = { phase, status, unitId, durationMs: Date.now() - started };
       this.phases.push(record);
@@ -197,25 +216,50 @@ export class SyncManager {
     }
   }
 
+  private getFailurePhase(error: unknown) {
+    // Module errors may wrap the original provider or SQL exception.
+    let cause = error;
+    while (cause instanceof Error && !this.failures.has(cause) && cause.cause !== cause) {
+      cause = cause.cause;
+    }
+    return this.failures.get(cause);
+  }
+
+  private reportOutcome(
+    status: SyncStatus | 'completed' | 'lock_unavailable',
+    durationMs: number,
+    result?: {
+      reason?: string;
+      counts?: Record<string, number>;
+      phase?: SyncPhase;
+      unitId?: string | number;
+    }
+  ) {
+    this.log(
+      `Sync outcome: ${JSON.stringify({
+        runId: this.runId,
+        seasonId: this.context.seasonId ?? this.targetSeasonId,
+        mode: this.mode,
+        stepId: this.currentStepId,
+        durationMs,
+        status,
+        ...result,
+        proposed: this.proposed,
+        committed: this.committed,
+        committedUnits: this.committedUnits,
+      })}`
+    );
+  }
+
   private reportStepCompletion(
     step: SyncStepDefinition,
     durationMs: number,
     result: SyncStepResult | void
   ): void {
-    if (result?.status)
-      this.log(
-        `Sync outcome: ${JSON.stringify({
-          runId: this.runId,
-          seasonId: this.context.seasonId,
-          mode: this.mode,
-          stepId: step.id,
-          durationMs,
-          status: result.status,
-          reason: result.reason,
-          counts: result.counts,
-          committed: this.committed,
-        })}`
-      );
+    this.reportOutcome(result?.status ?? 'completed', durationMs, {
+      reason: result?.reason,
+      counts: result?.counts,
+    });
     if (result?.summary) {
       this.recordInfo(result.summary);
     }
@@ -273,6 +317,9 @@ export class SyncManager {
           this.lockUnavailable = true;
           this.reporter.runSkipped({ reason: 'Another synchronization is already running' });
           this.recordInfo('Another synchronization is already running. Skipping this run.');
+          this.reportOutcome('lock_unavailable', Date.now() - startedAt, {
+            reason: 'Synchronization lock is held',
+          });
           return result('lock_unavailable');
         }
       }
@@ -310,7 +357,10 @@ export class SyncManager {
         const step = this.steps[i];
         const stepStartedAt = Date.now();
         this.phases = [];
+        this.proposed = {};
         this.committed = {};
+        this.committedUnits = [];
+        this.failures.clear();
         this.currentStepId = step.id;
         this.currentStepWarnings = [];
         this.reporter.stepStarted({
@@ -325,6 +375,7 @@ export class SyncManager {
         const unavailableDependencies = step.dependencies.filter((id) => unavailableSteps.has(id));
         if (unavailableDependencies.length) {
           unavailableSteps.add(step.id);
+          this.reportOutcome('blocked', 0, { reason: unavailableDependencies.join(', ') });
           results.push({
             stepId: step.id,
             status: 'blocked',
@@ -343,7 +394,13 @@ export class SyncManager {
           for (const [dependency, requirement] of Object.entries(
             step.persistedRequirements ?? {}
           )) {
-            if (selected.has(dependency)) continue;
+            if (
+              selected.has(dependency) ||
+              requirement === 'provider_fallback' ||
+              requirement === 'module_validates' ||
+              requirement === 'optional'
+            )
+              continue;
             const input = await missingPersistedInput(
               this.context.db,
               season.seasonId,
@@ -361,6 +418,7 @@ export class SyncManager {
               reason,
               phases: [],
             });
+            this.reportOutcome('blocked', Date.now() - stepStartedAt, { reason });
             this.log(`Skipped ${step.id}: missing persisted prerequisite (${reason}).`);
             continue;
           }
@@ -372,6 +430,9 @@ export class SyncManager {
             durationMs,
             reason: result?.reason,
             counts: result?.counts,
+            proposed: this.proposed,
+            committed: this.committed,
+            committedUnits: this.committedUnits,
             phases: this.phases,
           });
           if (result?.status === 'blocked' || result?.status === 'conflict')
@@ -380,11 +441,19 @@ export class SyncManager {
           completedStepsCount++;
         } catch (error) {
           const durationMs = Date.now() - stepStartedAt;
+          const failure = this.getFailurePhase(error);
+          this.reportOutcome('failed', durationMs, {
+            ...failure,
+            reason: failure?.phase ? `Failed during ${failure.phase}` : 'Step failed',
+          });
           results.push({
             stepId: step.id,
             status: 'failed',
             durationMs,
-            reason: this.phases.find((phase) => phase.status === 'failed')?.phase,
+            reason: failure?.phase,
+            proposed: this.proposed,
+            committed: this.committed,
+            committedUnits: this.committedUnits,
             counts: this.committed,
             phases: this.phases,
           });
