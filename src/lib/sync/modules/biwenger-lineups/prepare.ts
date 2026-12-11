@@ -4,7 +4,6 @@ import type { UpsertLineupParams, UpsertUserRoundParams } from '../../../db/muta
 const managerId = z.union([z.int().positive(), z.string().regex(/^[1-9]\d*$/)]);
 const playerId = managerId.transform(Number).pipe(z.int32().positive());
 const mode = z.union([z.string(), z.int32()]);
-const participationCount = z.union([z.int32().nonnegative(), z.boolean().transform(Number)]);
 const managerRow = z.object({
   id: managerId,
   name: z.string().min(1),
@@ -13,7 +12,7 @@ const managerRow = z.object({
       players: z.unknown().optional(),
       captain: z.unknown().optional(),
       points: z.int32().nullish(),
-      count: participationCount.nullish(),
+      count: z.boolean().optional(),
       type: mode.nullish(),
     })
     .nullish(),
@@ -80,18 +79,19 @@ export function prepareLineups(
           ]
         : []
     );
+    const participated = lineup.count;
+    const explicitEmpty = round.finalized && participated === false;
     const result: UpsertUserRoundParams | undefined =
-      round.finalized && (lineup.points != null || lineup.count === 0)
+      round.finalized && participated !== undefined && (lineup.points != null || explicitEmpty)
         ? {
             user_id: user.id,
             round_id: round.id,
             round_name: round.name,
             points: lineup.points ?? 0,
-            participated: Boolean(lineup.count),
+            participated,
             alineacion: lineup.type == null ? null : String(lineup.type),
           }
         : undefined;
-    const explicitEmpty = round.finalized && lineup.count === 0;
     const partial = !explicitEmpty && (rows.length === 0 || players.data.length < 5);
     snapshots.push({ user, rows, result, partial });
   }

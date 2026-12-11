@@ -44,7 +44,7 @@ describe('Biwenger Lineups Service', () => {
               id: 1,
               name: 'Alice',
               lineup: {
-                count: 6,
+                count: true,
                 type: '5+1',
                 points: 88,
                 captain: { id: 101 },
@@ -150,6 +150,38 @@ describe('round snapshot validation', () => {
       );
     }
   );
+
+  it.each([0, 1, 6, 'true', null])(
+    'rejects a non-boolean participation value %j before writing',
+    async (count) => {
+      const deps = dependencies({ count, players: [101], points: 15 });
+      await expect(
+        syncBiwengerLineups(manager as never, { ...round, status: 'finished' }, deps)
+      ).rejects.toThrow(/invalid standings at 0\.lineup\.count/);
+      expect(deps.replaceSnapshot).not.toHaveBeenCalled();
+    }
+  );
+
+  it('keeps the lineup without assigning a final result when participation is absent', async () => {
+    const deps = dependencies({ players: [101], points: 15 });
+    const result = await syncBiwengerLineups(
+      manager as never,
+      { ...round, status: 'finished' },
+      deps
+    );
+    expect(result.acceptedLineups).toBe(1);
+    expect(result.persistedResults).toBe(0);
+    expect(deps.replaceSnapshot).toHaveBeenCalledWith(
+      {},
+      '2026-27',
+      '1',
+      5142,
+      expect.arrayContaining([expect.objectContaining({ player_id: 101 })]),
+      undefined,
+      { id: '1', name: 'Alice' },
+      { rows: [], result: null }
+    );
+  });
 
   it('retains a missing snapshot rather than deleting the saved squad', async () => {
     const deps = dependencies(undefined);
