@@ -90,7 +90,7 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
                   {
                     id: managerId,
                     name: 'Manager',
-                    lineup: { players: [nick, powell], captain: nick, points: 15, count: 2 },
+                    lineup: { players: [nick, powell], captain: nick, points: 15, count: true },
                   },
                 ],
               },
@@ -246,6 +246,12 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
           )
       ).toEqual([]);
       expect(bootstrap.status).toBe('completed');
+      const managerResults = await local.pool.query(
+        'SELECT points, participated FROM user_rounds WHERE season_id = $1 AND round_id = $2 AND user_id = $3',
+        [season, round.id, managerId]
+      );
+      expect(managerResults.rows).toEqual([{ points: 15, participated: true }]);
+
       expect(getSchedule).toHaveBeenCalledTimes(2);
       const getStats = async () =>
         (

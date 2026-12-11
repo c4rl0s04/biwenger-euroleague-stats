@@ -12,7 +12,7 @@ const managerRow = z.object({
       players: z.unknown().optional(),
       captain: z.unknown().optional(),
       points: z.int32().nullish(),
-      count: z.int32().nonnegative().nullish(),
+      count: z.boolean().optional(),
       type: mode.nullish(),
     })
     .nullish(),
@@ -79,18 +79,19 @@ export function prepareLineups(
           ]
         : []
     );
+    const participated = lineup.count;
+    const explicitEmpty = round.finalized && participated === false;
     const result: UpsertUserRoundParams | undefined =
-      round.finalized && (lineup.points != null || lineup.count === 0)
+      round.finalized && participated !== undefined && (lineup.points != null || explicitEmpty)
         ? {
             user_id: user.id,
             round_id: round.id,
             round_name: round.name,
             points: lineup.points ?? 0,
-            participated: Boolean(lineup.count),
+            participated,
             alineacion: lineup.type == null ? null : String(lineup.type),
           }
         : undefined;
-    const explicitEmpty = round.finalized && lineup.count === 0;
     const partial = !explicitEmpty && (rows.length === 0 || players.data.length < 5);
     snapshots.push({ user, rows, result, partial });
   }
