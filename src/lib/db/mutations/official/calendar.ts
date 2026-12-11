@@ -69,18 +69,6 @@ export function prepareOfficialCalendarMutations(db: DbClient, seasonId: string)
       return (result.rowCount ?? 0) > 0;
     },
 
-    /** Played postseason games whose final score has not been stored yet. */
-    getUnscoredPostseasonGameCodes: async (): Promise<number[]> => {
-      const result = await db.query(
-        `SELECT game_code FROM official_schedule_games
-         WHERE season_id = $1 AND phase_code <> 'RS' AND is_played
-           AND (home_score IS NULL OR away_score IS NULL)
-         ORDER BY game_code`,
-        [seasonId]
-      );
-      return result.rows.map((row: { game_code: number }) => Number(row.game_code));
-    },
-
     setOfficialScheduleGameScore: async (
       gameCode: number,
       homeScore: number,

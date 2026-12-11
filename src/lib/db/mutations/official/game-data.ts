@@ -19,6 +19,7 @@ export interface OfficialGameDataInput {
   shots: OfficialShot[] | null;
   checksum: string | null;
   finalized: boolean;
+  expectedChecksum?: string | null;
 }
 
 export function prepareOfficialGameMutations(db: DbClient, seasonId: string) {
@@ -33,9 +34,19 @@ export function prepareOfficialGameMutations(db: DbClient, seasonId: string) {
     const awayQuarters = metadata?.awayQuarterScores ?? [];
     const played = report?.isPlayed ?? false;
     const isLive = metadata?.isLive ?? false;
+    const confirmedScore =
+      played && !isLive && report?.homeScore != null && report?.awayScore != null;
     const status = isLive ? 'live' : played ? 'finished' : 'scheduled';
-    const homeScore = metadata?.homeScore ?? report?.homeScore ?? null;
-    const awayScore = metadata?.awayScore ?? report?.awayScore ?? null;
+    const homeScore =
+      (played && !isLive ? report?.homeScore : metadata?.homeScore) ??
+      metadata?.homeScore ??
+      report?.homeScore ??
+      null;
+    const awayScore =
+      (played && !isLive ? report?.awayScore : metadata?.awayScore) ??
+      metadata?.awayScore ??
+      report?.awayScore ??
+      null;
     const homeQuartersSlice = homeQuarters.slice(0, 4);
     const awayQuartersSlice = awayQuarters.slice(0, 4);
     const homeHasAll4 = homeQuartersSlice.length === 4 && homeQuartersSlice.every((v) => v != null);
@@ -49,22 +60,26 @@ export function prepareOfficialGameMutations(db: DbClient, seasonId: string) {
 
     await client.query(
       `UPDATE matches SET
-         status = $3,
-         home_score = $4,
-         away_score = $5,
-         home_score_regtime = $6,
-         away_score_regtime = $7,
-         home_q1 = $8, away_q1 = $9,
-         home_q2 = $10, away_q2 = $11,
-         home_q3 = $12, away_q3 = $13,
-         home_q4 = $14, away_q4 = $15,
-         home_ot = $16, away_ot = $17,
-         home_coach = $18, away_coach = $19,
-         referee_1 = $20, referee_2 = $21, referee_3 = $22,
+         status = CASE WHEN matches.status = 'finished' THEN matches.status
+                       WHEN matches.status = 'live' AND $3 = 'scheduled' THEN matches.status
+                       ELSE $3 END,
+         home_score = CASE WHEN matches.status = 'finished' AND NOT $27
+                           THEN COALESCE(matches.home_score, $4) ELSE COALESCE($4, matches.home_score) END,
+         away_score = CASE WHEN matches.status = 'finished' AND NOT $27
+                           THEN COALESCE(matches.away_score, $5) ELSE COALESCE($5, matches.away_score) END,
+         home_score_regtime = COALESCE($6, matches.home_score_regtime),
+         away_score_regtime = COALESCE($7, matches.away_score_regtime),
+         home_q1 = COALESCE($8, matches.home_q1), away_q1 = COALESCE($9, matches.away_q1),
+         home_q2 = COALESCE($10, matches.home_q2), away_q2 = COALESCE($11, matches.away_q2),
+         home_q3 = COALESCE($12, matches.home_q3), away_q3 = COALESCE($13, matches.away_q3),
+         home_q4 = COALESCE($14, matches.home_q4), away_q4 = COALESCE($15, matches.away_q4),
+         home_ot = COALESCE($16, matches.home_ot), away_ot = COALESCE($17, matches.away_ot),
+         home_coach = COALESCE($18, matches.home_coach), away_coach = COALESCE($19, matches.away_coach),
+         referee_1 = COALESCE($20, matches.referee_1), referee_2 = COALESCE($21, matches.referee_2), referee_3 = COALESCE($22, matches.referee_3),
          payload_checksum = $23,
-         date = COALESCE($24, date),
-         arena_name = COALESCE($25, matches.arena_name),
-         arena_capacity = COALESCE($26, matches.arena_capacity)
+         date = COALESCE(matches.date, $24),
+         arena_name = COALESCE(matches.arena_name, $25),
+         arena_capacity = COALESCE(matches.arena_capacity, $26)
        WHERE season_id = $1 AND official_game_code = $2`,
       [
         seasonId,
@@ -93,6 +108,7 @@ export function prepareOfficialGameMutations(db: DbClient, seasonId: string) {
         report?.scheduledAt?.toISOString() ?? null,
         metadata?.arenaName ?? null,
         metadata?.arenaCapacity ?? null,
+        confirmedScore,
       ]
     );
     return status;
@@ -176,12 +192,44 @@ export function prepareOfficialGameMutations(db: DbClient, seasonId: string) {
     );
   };
 
-  const persistGameData = async (input: OfficialGameDataInput) => {
+  const persistGameData = async (
+    input: OfficialGameDataInput,
+    writeIdentities?: (client: DbClient) => Promise<boolean>
+  ) => {
     const pool = db as DbClient & { connect?: () => Promise<PoolClient> };
     const client = pool.connect ? await pool.connect() : null;
     const target = (client ?? db) as Queryable;
+    if (writeIdentities && !client) throw new Error('Game identity writes require a transaction.');
     try {
       if (client) await client.query('BEGIN');
+      if (input.expectedChecksum !== undefined) {
+        const match = await target.query(
+          'SELECT payload_checksum, round_id, status, home_score, away_score FROM matches WHERE season_id=$1 AND official_game_code=$2 FOR UPDATE',
+          [seasonId, input.gameCode]
+        );
+        const current = match.rows[0];
+        const staleLiveReport =
+          current?.status === 'finished' &&
+          current.home_score != null &&
+          current.away_score != null &&
+          input.metadata?.isLive;
+        if (
+          match.rows.length !== 1 ||
+          current.payload_checksum !== input.expectedChecksum ||
+          (input.roundId != null && current.round_id !== input.roundId) ||
+          staleLiveReport
+        ) {
+          if (client) await client.query('ROLLBACK');
+          return 'conflict' as const;
+        }
+      }
+      if (client && writeIdentities) {
+        await client.query('LOCK TABLE official_player_mappings IN SHARE ROW EXCLUSIVE MODE');
+        if (!(await writeIdentities(client))) {
+          await client.query('ROLLBACK');
+          return 'conflict' as const;
+        }
+      }
       const status = await updateGame(
         input.gameCode,
         input.report,
@@ -317,10 +365,6 @@ export function prepareOfficialGameMutations(db: DbClient, seasonId: string) {
     }
   };
 
-  const materializeRoundStats = async (_roundId: number) => {
-    // Round stats are now populated directly during persistGameData
-  };
-
   const getSyncCandidates = async (forceGame?: number) =>
     (
       await db.query(
@@ -397,7 +441,6 @@ export function prepareOfficialGameMutations(db: DbClient, seasonId: string) {
   return {
     updateGame,
     persistGameData,
-    materializeRoundStats,
     getSyncCandidates,
     getGameByMatchId,
     hasUnpersistedMappedPlayers,

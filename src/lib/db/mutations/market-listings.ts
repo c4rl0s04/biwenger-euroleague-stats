@@ -1,3 +1,6 @@
+import { readMarketSnapshot, sameMarketSnapshot } from '../../sync/repositories/market-listings';
+import type { Pool } from 'pg';
+import { inTransaction } from '../transaction';
 import { CONFIG } from '../../config';
 
 export interface MarketListing {
@@ -34,4 +37,23 @@ export function prepareMarketListingMutations(
       );
     },
   };
+}
+
+export async function applyMarketSnapshot(
+  pool: Pool,
+  seasonId: string,
+  marketDate: string,
+  expected: MarketListing[],
+  rows: MarketListing[]
+) {
+  return inTransaction(pool, async (client) => {
+    await client.query('LOCK TABLE market_listings IN SHARE ROW EXCLUSIVE MODE');
+    if (!sameMarketSnapshot(expected, await readMarketSnapshot(client, seasonId, marketDate)))
+      return false;
+    await prepareMarketListingMutations(client, { seasonId }).replaceMarketSnapshot(
+      marketDate,
+      rows
+    );
+    return true;
+  });
 }

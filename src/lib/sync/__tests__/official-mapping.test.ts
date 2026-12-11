@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { reconcilePlayerMappings, reconcileTeamMappings } from '../services/euroleague/mappings';
+import {
+  reconcilePlayerMappings,
+  reconcileTeamMappings,
+} from '../modules/euroleague-master-data/mappings';
 
 function mutations(overrides: Record<string, unknown> = {}) {
   return {

@@ -46,8 +46,8 @@ export interface UpsertTeamParams {
 }
 
 export interface PlayerMutations {
-  upsertPlayer: (params: UpsertPlayerParams) => Promise<void>;
-  updatePlayerDetails: (params: UpdatePlayerDetailsParams) => Promise<void>;
+  upsertPlayer: (params: UpsertPlayerParams, ensureOnly?: boolean) => Promise<void>;
+  updatePlayerDetails: (params: UpdatePlayerDetailsParams) => Promise<boolean>;
   getLastDate: (playerId: number) => Promise<{ last_date: Date | string } | undefined>;
   getPlayerBioStatus: (
     playerId: number
@@ -71,7 +71,7 @@ export function preparePlayerMutations(
 
   return {
     // Insert/Update Player Core Data
-    upsertPlayer: async (params: UpsertPlayerParams) => {
+    upsertPlayer: async (params: UpsertPlayerParams, ensureOnly = false) => {
       await db.query(
         `
         INSERT INTO players (id, name, img)
@@ -91,7 +91,10 @@ export function preparePlayerMutations(
           status, price_increment, price, updated_at
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
-        ON CONFLICT(season_id, player_id) DO UPDATE SET
+        ON CONFLICT(season_id, player_id) ${
+          ensureOnly
+            ? 'DO NOTHING'
+            : `DO UPDATE SET
           team_id = excluded.team_id,
           position = excluded.position,
           puntos = excluded.puntos,
@@ -104,7 +107,8 @@ export function preparePlayerMutations(
           status = excluded.status,
           price_increment = excluded.price_increment,
           price = excluded.price,
-          updated_at = NOW()
+          updated_at = NOW()`
+        }
       `,
         [
           seasonId,
@@ -139,13 +143,14 @@ export function preparePlayerMutations(
             OR (weight IS NULL AND $3::int IS NOT NULL)
             OR (NULLIF(btrim(country), '') IS NULL AND $5::text IS NOT NULL))
       `;
-      await db.query(sql, [
+      const result = await db.query(sql, [
         params.birth_date,
         params.height,
         params.weight,
         params.id,
         params.country,
       ]);
+      return (result.rowCount ?? 0) > 0;
     },
 
     // Get Last Market Value Date (for incremental sync)

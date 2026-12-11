@@ -97,8 +97,10 @@ npm run db:repair:player-prices
 To apply the repair, first create and verify a fresh backup, then run:
 
 ```bash
-ALLOW_REMOTE_PRICE_REPAIR=true npm run db:repair:player-prices -- --apply
+ALLOW_REMOTE_PRICE_REPAIR=true npm run db:repair:player-prices -- --apply --season=YYYY-YY
 ```
+
+The apply command validates the explicit active, sync-enabled season and takes the shared synchronization lock within its transaction. Each repaired price comes from the same season's latest saved market value.
 
 The repair only updates `player_seasons.price` from the latest applicable `market_values` row. It
 does not delete or rewrite the history table. Review its dry-run output and target before applying it.
