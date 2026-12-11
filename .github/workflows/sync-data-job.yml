@@ -58,6 +58,10 @@ jobs:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           NODE_OPTIONS: --conditions=react-server
         run: |
+          if [ "$GITHUB_REF" = 'refs/heads/chore/verify-sync-session' ]; then
+            npx --no-install tsx scripts/db/probe-sync-session.ts 720000
+            exit
+          fi
           case "$SYNC_MODE" in
             routine|bootstrap) npm run sync:preflight ;;
             live) npm run sync:preflight -- --skip-provider-probes ;;
