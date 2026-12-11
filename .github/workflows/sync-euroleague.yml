@@ -16,7 +16,7 @@ on:
           - 'collect-and-apply'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: sync-euroleague-${{ github.ref }}
@@ -49,37 +49,6 @@ jobs:
         if: github.ref == 'refs/heads/chore/verify-portrait-collection' && inputs.mode == 'dry-run'
         run: npm run sync:euroleague:collect -- --output "$RUNNER_TEMP/euroleague-rosters.json"
 
-      - name: Run EuroLeague synchronizer
-        if: github.ref != 'refs/heads/chore/verify-portrait-collection'
-        env:
-          SYNC_MODE: ${{ github.event_name == 'schedule' && 'collect-and-apply' || inputs.mode }}
-          POSTGRES_HOST: ${{ secrets.POSTGRES_HOST }}
-          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
-          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-          POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
-          POSTGRES_PORT: ${{ secrets.POSTGRES_PORT }}
-          SEASON_ID: ${{ vars.SEASON_ID }}
-          SEASON_NAME: ${{ vars.SEASON_NAME }}
-          EUROLEAGUE_SEASON_CODE: ${{ vars.EUROLEAGUE_SEASON_CODE }}
-        run: |
-          if [ "$SYNC_MODE" = "dry-run" ]; then
-            npm run sync:euroleague
-          elif [ "$SYNC_MODE" = "collect-and-apply" ]; then
-            npm run sync:euroleague:apply -- --input "$RUNNER_TEMP/euroleague-rosters.json"
-          else
-            npm run sync:euroleague:apply
-          fi
-
-      - name: Commit updated roster collection (if collecting)
-        if: inputs.mode == 'collect-and-apply'
-        run: |
-          cp "$RUNNER_TEMP/euroleague-rosters.json" scripts/euroleague/data/euroleague-rosters-2026.json
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action"
-          git add scripts/euroleague/data/euroleague-rosters-2026.json
-          if ! git diff --staged --quiet; then
-            git commit -m "chore(euroleague): update official roster collection via GitHub Action"
-            git push origin ${{ github.ref_name }}
-          else
-            echo "No roster changes detected."
-          fi
+      - name: Compare and validate new portraits
+        if: inputs.mode == 'dry-run'
+        run: node --import tsx scripts/euroleague/preview-new.mjs "$RUNNER_TEMP/euroleague-rosters.json"
