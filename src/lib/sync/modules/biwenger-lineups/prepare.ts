@@ -4,6 +4,7 @@ import type { UpsertLineupParams, UpsertUserRoundParams } from '../../../db/muta
 const managerId = z.union([z.int().positive(), z.string().regex(/^[1-9]\d*$/)]);
 const playerId = managerId.transform(Number).pipe(z.int32().positive());
 const mode = z.union([z.string(), z.int32()]);
+const participationCount = z.union([z.int32().nonnegative(), z.boolean().transform(Number)]);
 const managerRow = z.object({
   id: managerId,
   name: z.string().min(1),
@@ -12,7 +13,7 @@ const managerRow = z.object({
       players: z.unknown().optional(),
       captain: z.unknown().optional(),
       points: z.int32().nullish(),
-      count: z.int32().nonnegative().nullish(),
+      count: participationCount.nullish(),
       type: mode.nullish(),
     })
     .nullish(),
