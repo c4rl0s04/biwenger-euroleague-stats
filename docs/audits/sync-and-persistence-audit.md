@@ -192,3 +192,40 @@ RUN_SYNC_LOCK_DB_TESTS=true RUN_PRICE_HISTORY_DB_TESTS=true \
 No production scheduler, provider, schema or data changes were made. Read-only GitHub evidence is
 point-in-time. Session pooling behavior was not reproduced in the local database, and a green
 disposable test does not verify the exact production pooler configuration.
+
+## Implementation follow-up
+
+The baseline above records the audited production-era code. The following matrix describes
+the proposed writer boundaries in [PR #262](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/262).
+Each step has `index.ts`, `retrieve.ts`, `prepare.ts`, `compare.ts`, and `apply.ts`.
+The orchestrator supplies the saved projection to comparison and the mutation verifies the
+expected state during publication. The provider requests are completed before publication.
+
+| Step                      | Authority and confirmed unit                                                                                                                                                                                                                                                             |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `biwenger-catalog`        | Biwenger supplies initial global team and player identities and the fantasy catalogue fields on seasonal rows. Each team or player and its seasonal row commit together. Existing owner assignments are preserved.                                                                       |
+| `biwenger-price-history`  | Biwenger supplies daily prices. Changed dates, the checkpoint, and a delegated fill of missing Biwenger biography commit per player. Omitted dates and existing biographies are preserved. Bootstrap invalidates the target checkpoints before fetching so interrupted work remains due. |
+| `euroleague-master-data`  | The official API supplies standings, identities, fallback images, and calendar updates. Preview and apply share the mapping proposal. Confirmed and ignored identities survive reconciliation. A website image takes precedence.                                                         |
+| `euroleague-postseason`   | The official calendar and eligible reports own the phase and scores in `official_schedule_games`. The step plans the season batch before publication. An unavailable report preserves results.                                                                                           |
+| `match-linking`           | Biwenger supplies round and team identities and EuroLeague supplies the candidate official game code. Ambiguous or conflicting links are pending. New links delegate date and venue initialization to the calendar writer.                                                               |
+| `biwenger-users`          | Biwenger standings own names, icons and membership status. A validated list permits deactivation and an omitted icon preserves the existing icon.                                                                                                                                        |
+| `euroleague-games`        | The official report owns sporting state, player statistics, events and shots. Late identity writes and the game commit together. The game feed can match by code or exact full name. Surname matching requires the catalogue step.                                                       |
+| `biwenger-fantasy-points` | Biwenger round reports own only `fantasy_points`. The step publishes a guarded round batch. Missing or contradictory scores leave the affected player unchanged.                                                                                                                         |
+| `biwenger-lineups`        | Biwenger owns the lineup and final manager result. The guarded manager/round publication preserves a saved lineup when it receives insufficient coverage. Catalogue and membership writers handle missing references.                                                                    |
+| `biwenger-board`          | Board events own transfers, bids, finances and predictions. Transfers and bids commit together and a financial event is atomic. Repeated events count only rows actually changed.                                                                                                        |
+| `biwenger-squads`         | Complete Biwenger squads own `player_seasons.owner_id`. Membership and ownership are rechecked before the season snapshot commits.                                                                                                                                                       |
+| `biwenger-market`         | Biwenger owns the market snapshot for the resolved Madrid market date. The transaction verifies and replaces only that day.                                                                                                                                                              |
+| `biwenger-tournaments`    | Biwenger owns the season tournament, phases, fixtures and standings. Phase types retain stable IDs and standings use null-safe keys. The tournament commits as a unit.                                                                                                                   |
+| `initial-squads`          | The derived roster uses saved memberships, ownership, transfers and opening prices. A bootstrap records coverage and an input digest in `sync_meta`. Publication rechecks inputs and the prior roster in one transaction.                                                                |
+| `user-colors`             | Existing season memberships determine color indices by name and ID. Publication rechecks those memberships and only updates changed indices.                                                                                                                                             |
+| Website images            | The independent importer reads the collection and compares by season and official code. It owns the portrait or crest and website image provenance. Invalid or missing images preserve stored values.                                                                                    |
+
+The PostgreSQL fixture runs the real bootstrap, routine, live, isolated and forced-game paths.
+It also covers read-only mapping preview, unchanged fantasy points on sporting replay,
+a rollback of a late link when a game write fails, and stale initial-roster evidence.
+Phase and outcome logs include the failed phase and distinguish proposed work from commits.
+
+[PR #266](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/266) handles the season
+lifecycle lock separately. Two disposable PostgreSQL connections verified contention and
+release on commit and rollback. The hosted workflow connection still requires independent
+session affinity verification before changing the contention exit status to `75`.
