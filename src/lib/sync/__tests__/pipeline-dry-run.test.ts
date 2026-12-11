@@ -122,18 +122,19 @@ describe('Local End-to-End Pipeline Dry Run', () => {
     });
 
     // Test biwenger-tournaments step handler with overrides
-    const { run: runTournaments } = await import('../steps/biwenger-tournaments');
+    const { run: runTournaments } = await import('../modules/biwenger-tournaments/index');
     const tournamentsResult = await runTournaments(manager, {
       fetchRoundsLeague: vi.fn().mockResolvedValue({ data: { fixtures: [] } }),
     });
     expect(tournamentsResult.counts?.tournaments).toBe(0);
 
     // Test biwenger-users step handler with overrides
-    const { run: runUsers } = await import('../steps/biwenger-users');
+    const { run: runUsers } = await import('../modules/biwenger-users/index');
     const usersResult = await runUsers(manager, {
       fetchLeague: vi.fn().mockResolvedValue({
         data: { standings: [{ id: 1, name: 'Alice' }] },
       }),
+      readState: async () => [],
       prepareMutations: () =>
         ({
           upsertUser: vi.fn(),
@@ -143,8 +144,9 @@ describe('Local End-to-End Pipeline Dry Run', () => {
     expect(usersResult.counts.users).toBe(1);
 
     // Test user-colors step handler with overrides
-    const { run: runColors } = await import('../steps/user-colors');
+    const { run: runColors } = await import('../modules/user-colors/index');
     const colorsResult = await runColors(manager, {
+      readMembers: async () => [],
       prepareMutations: () =>
         ({
           getAllUsers: vi.fn().mockResolvedValue({ all: () => [] }),
@@ -154,18 +156,18 @@ describe('Local End-to-End Pipeline Dry Run', () => {
     expect(colorsResult.counts.users).toBe(0);
 
     // Test initial-squads step handler with overrides
-    const { run: runInitialSquads } = await import('../steps/initial-squads');
+    const { run: runInitialSquads } = await import('../modules/initial-squads/index');
     const initialSquadsResult = await runInitialSquads(manager, {
-      prepareMutations: () =>
-        ({
-          clearInitialSquads: vi.fn(),
-          getAllUsers: vi.fn().mockResolvedValue({ all: () => [] }),
-          getTransfersForBacktracking: vi.fn().mockResolvedValue([]),
-          getPlayersOwnedByUser: vi.fn().mockResolvedValue([]),
-          getInitialPrice: vi.fn(),
-          insertInitialSquad: vi.fn(),
-        }) as any,
+      readInputs: async () => ({
+        start: '2025-10-01',
+        users: [],
+        ownership: [],
+        transfers: [],
+        prices: [],
+      }),
+      readSnapshot: async () => [],
+      readCoverage: async () => undefined,
     });
-    expect(initialSquadsResult.counts.users).toBe(0);
+    expect(initialSquadsResult.counts?.users).toBe(0);
   });
 });

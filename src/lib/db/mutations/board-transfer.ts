@@ -6,7 +6,7 @@ export async function saveBoardTransfer(
   entry: Extract<TransferDecision, { kind: 'transfer' }>,
   pool: Pick<PgPool, 'connect'>,
   seasonId: string
-): Promise<void> {
+): Promise<boolean> {
   const client = await pool.connect();
   let discarded = false;
   try {
@@ -21,6 +21,7 @@ export async function saveBoardTransfer(
       }
     }
     await client.query('COMMIT');
+    return result.created;
   } catch (error) {
     if ('query' in client) {
       try {

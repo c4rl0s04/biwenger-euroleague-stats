@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { run } from '../steps/biwenger-board.js';
+import { run } from '../modules/biwenger-board/index';
 
 vi.mock('../../config.js', () => ({
   CONFIG: {
@@ -40,7 +40,10 @@ describe('syncBoard', () => {
           };
         }
 
-        if (queryText.includes('INSERT INTO fichajes')) {
+        if (
+          queryText.includes('INSERT INTO fichajes') ||
+          queryText.includes('INSERT INTO porras')
+        ) {
           return { rows: [{ id: 1 }], rowCount: 1 };
         }
 
@@ -58,6 +61,9 @@ describe('syncBoard', () => {
       rounds: [],
     })),
     resolveRoundId: (round) => round.id,
+    phase: async (_phase, run) => run(),
+    countProposed: vi.fn(),
+    countCommitted: vi.fn(),
     log: vi.fn(),
     warn: vi.fn(),
   });
@@ -91,7 +97,7 @@ describe('syncBoard', () => {
       expect.arrayContaining([1791396115, 'June', 'Mercado', 24806, 1872600])
     );
     expect(mgr.warn).toHaveBeenCalledWith(
-      'Inserted 1 transfers with players missing from playersList'
+      'Found 1 transfer(s) for players absent from the Biwenger catalogue'
     );
   });
 
