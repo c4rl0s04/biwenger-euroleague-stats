@@ -42,14 +42,15 @@ jobs:
         run: npm ci
 
       - name: Install Playwright browsers (if collecting)
-        if: github.event_name == 'schedule' || inputs.mode == 'collect-and-apply'
+        if: github.ref == 'refs/heads/chore/verify-portrait-collection' && inputs.mode == 'dry-run'
         run: npx playwright install --with-deps chromium
 
       - name: Scrape latest EuroLeague rosters (if collecting)
-        if: github.event_name == 'schedule' || inputs.mode == 'collect-and-apply'
+        if: github.ref == 'refs/heads/chore/verify-portrait-collection' && inputs.mode == 'dry-run'
         run: npm run sync:euroleague:collect -- --output "$RUNNER_TEMP/euroleague-rosters.json"
 
       - name: Run EuroLeague synchronizer
+        if: github.ref != 'refs/heads/chore/verify-portrait-collection'
         env:
           SYNC_MODE: ${{ github.event_name == 'schedule' && 'collect-and-apply' || inputs.mode }}
           POSTGRES_HOST: ${{ secrets.POSTGRES_HOST }}

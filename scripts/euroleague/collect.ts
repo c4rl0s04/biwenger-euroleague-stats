@@ -60,7 +60,11 @@ function profilePortraits(page: Page) {
 
 export async function collect(page: Page, rosterOnly = true) {
   console.log(`Starting EuroLeague official website scrape for ${SEASON}...`);
-  await page.goto(`${origin}/es/euroleague/players/`, { waitUntil: 'domcontentloaded' });
+  const directoryResponse = await page.goto(`${origin}/es/euroleague/players/`, {
+    waitUntil: 'domcontentloaded',
+  });
+  console.log(`Roster directory: HTTP ${directoryResponse?.status()} (${await page.title()})`);
+  if (!directoryResponse?.ok()) throw new Error('Roster directory unavailable.');
   await page.locator('select#season').first().waitFor({ timeout: 20000 });
   await season(page);
 
