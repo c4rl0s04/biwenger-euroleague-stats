@@ -10,7 +10,7 @@ status: active
 
 # Technical consolidation roadmap
 
-**Resume here.** Start with the PR review queue. The [December audit](audits/2026-12-architecture.md) records the evidence at `99ccf220`, including four synthetic reproductions and the [prioritized issue inventory](audits/2026-12-architecture.md#prioritized-backlog-and-open-branches). Recheck findings only where intervening changes affect the evidence.
+**Resume here.** All fifteen PRs have a [review disposition](audits/2026-12-pr-review.md). Start with the [handoff checkpoint](#handoff-checkpoint). The [December audit](audits/2026-12-architecture.md) records the evidence at `99ccf220`, including four synthetic reproductions and the [prioritized issue inventory](audits/2026-12-architecture.md#prioritized-backlog-and-open-branches). Recheck findings only where intervening changes affect the evidence.
 
 Use [GitHub PRs](https://github.com/c4rl0s04/biwenger-euroleague-stats/pulls) for current diffs, reviews and CI. Keep outstanding work in [GitHub Issues](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues). This note preserves sequencing and decisions. It does not authorize implementation, closure, merging or deployment.
 
@@ -49,8 +49,8 @@ Escalate security, spending and data integrity risks as soon as confirmed. They 
 
 ## Handoff checkpoint
 
-- **Baseline** — Reviewed against `99ccf220` on 2026-12-12. The first two documentation PRs were reviewed together. No merge or closure is implied.
+- **Baseline** — Reviewed against `99ccf220` on 2026-12-12. All 15 PRs reviewed. No merge or closure is implied.
 - **[PR 280](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/280) at `e4a825ce` — integrate after checks.** The inventory accounts for all 24 open issues. This follow-up corrects the seller helper link and records the incomplete-lineup status fix. Require green CI on the revised head.
 - **[PR 270](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/270) at `72d770be` — revise.** Retain the routine metrics, identity investigation, latency measurements and portrait evidence. Pin historical code references to `d9ae9dc0`. Update the repair order for [PR 271](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/271), which grouped lineup aliases, reported incomplete results as pending and selected predictions before comparison. The [audit](audits/2026-12-architecture.md#reproductions-and-coordination-risks) distinguishes these from remaining lock, isolated repair, tournament and late-bid risks. The focused lineup, board and rounds run passed 43 tests.
-- **Next** — Review [PR 266](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/266) for lock ownership and release on rollback and commit.
-- **When triage finishes** — Record the resulting main commit, link the review summary and outstanding issues, and set the next step to the first unmet outcome above. Skip any outcome already verified by integrated work.
+- **Remaining 13 reviews** — See [individual recommendations and evidence](audits/2026-12-pr-review.md). The base is still `99ccf220`. The review did not integrate changes.
+- **Next** — Resume stage 2 with [PR 266](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/266) for [issue 272](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/272). Confirm the reviewed head and CI before integration. Then address [isolated repair reporting](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/274), tournament [status](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/275) and [fixture identity](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/276), contradictory market listings and [late bids](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/277). Keep provider acknowledgment and freshness ordering in the stage 3 decision.

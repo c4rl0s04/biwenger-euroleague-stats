@@ -33,6 +33,7 @@ Resume technical consolidation from the [roadmap and PR review queue](consolidat
 
 ## Decisions and history
 
+- [December PR review](audits/2026-12-pr-review.md) records evidence and recommendations for the consolidation queue.
 - [December architecture audit](audits/2026-12-architecture.md) maps feature boundaries, sync risks, Biwenger operations and follow-up work.
 - [Architecture decisions](decisions/README.md) explain choices that shape the system today.
 - [Migration history](migration/README.md) preserves rollout plans, reviews, and acceptance evidence.
