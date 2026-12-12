@@ -29,6 +29,8 @@ editors without Obsidian plugins.
 
 Coding agents start with [AGENTS.md](../AGENTS.md). Use [GitHub Issues](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues) for open work.
 
+Resume technical consolidation from the [roadmap and PR review queue](consolidation-roadmap.md).
+
 ## Decisions and history
 
 - [December architecture audit](audits/2026-12-architecture.md) maps feature boundaries, sync risks, Biwenger operations and follow-up work.

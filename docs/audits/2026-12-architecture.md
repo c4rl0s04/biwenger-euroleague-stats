@@ -11,6 +11,8 @@ status: active
 
 Reviewed 2026-12-12 at `99ccf220`. This is a read-only assessment of application behavior. GitHub owns live issue status. Recommendations below are candidates for review, not approved changes.
 
+See the [consolidation roadmap](../consolidation-roadmap.md) for the review order and handoff after triage.
+
 **First decision.** Recover the seller-side checks in [#247](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/247) and the history distinction in [#253](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/253) under [#207](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/207). Both branches had conflicts at review time. First define what counts as a valid provider acknowledgment. A successful HTTP exchange alone can currently remove a player from the screen and clear local ownership. Keep the six-hour sync as recovery for external updates. Increasing its frequency cannot prove what happened during a specific request.
 
 **Independent priority.** Resolve [#272](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/272) via [#266](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/266) before the next season maintenance operation. Check the actual branch before scheduling work from an older audit.
