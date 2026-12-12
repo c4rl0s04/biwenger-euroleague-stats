@@ -20,6 +20,8 @@ status: active
 See [GitHub Issues](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues) for open work
 and [migration history](../migration/README.md) for rollout evidence.
 
+- [Configuration simplification plan](configuration-simplification-plan.md) — proposed ownership, task sequence, and compatibility gates for reducing environment configuration.
+
 Consequential choices are recorded separately in the [decision log](../decisions/README.md).
 Operational commands belong in [operations](../operations/README.md), while exact configuration,
 API contracts, and table ownership belong in [reference](../reference/README.md).
