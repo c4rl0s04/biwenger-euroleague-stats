@@ -70,3 +70,16 @@ describe('data sync workflows', () => {
     expect(shared).toContain('npm run sync -- "--mode=$SYNC_MODE"');
   });
 });
+
+describe('EuroLeague website sync workflow', () => {
+  it('collects a fresh roster for scheduled runs and only commits for manual collection', () => {
+    const source = workflow('sync-euroleague.yml');
+    expect(source).toContain("cron: '17 2 * * *'");
+    expect(source).toContain("github.event_name == 'schedule' && 'collect-and-apply'");
+    expect(source).toContain('--output "$RUNNER_TEMP/euroleague-rosters.json"');
+    expect(source).toContain('--input "$RUNNER_TEMP/euroleague-rosters.json"');
+    expect(source).toMatch(
+      /Commit updated roster collection[^\n]*\n\s+if: inputs.mode == 'collect-and-apply'/
+    );
+  });
+});
