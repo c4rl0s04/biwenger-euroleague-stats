@@ -49,6 +49,8 @@ Escalate security, spending and data integrity risks as soon as confirmed. They 
 
 ## Handoff checkpoint
 
-- **Baseline** — Audit at `99ccf220`. PR inventory and base relationships checked on 2026-12-12. Detailed reviews remain open.
-- **Next** — Compare [#280](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/280) and [#270](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/270) against [#271](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/271), then review [#266](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/266).
+- **Baseline** — Reviewed against `99ccf220` on 2026-12-12. The first two documentation PRs were reviewed together. No merge or closure is implied.
+- **[PR 280](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/280) at `e4a825ce` — integrate after checks.** The inventory accounts for all 24 open issues. This follow-up corrects the seller helper link and records the incomplete-lineup status fix. Require green CI on the revised head.
+- **[PR 270](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/270) at `72d770be` — revise.** Retain the routine metrics, identity investigation, latency measurements and portrait evidence. Pin historical code references to `d9ae9dc0`. Update the repair order for [PR 271](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/271), which grouped lineup aliases, reported incomplete results as pending and selected predictions before comparison. The [audit](audits/2026-12-architecture.md#reproductions-and-coordination-risks) distinguishes these from remaining lock, isolated repair, tournament and late-bid risks. The focused lineup, board and rounds run passed 43 tests.
+- **Next** — Review [PR 266](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/266) for lock ownership and release on rollback and commit.
 - **When triage finishes** — Record the resulting main commit, link the review summary and outstanding issues, and set the next step to the first unmet outcome above. Skip any outcome already verified by integrated work.
