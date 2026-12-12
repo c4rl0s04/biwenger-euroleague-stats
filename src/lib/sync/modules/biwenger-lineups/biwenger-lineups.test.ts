@@ -173,6 +173,11 @@ it('processes both Jornada 23 IDs in one canonical publication', async () => {
   expect(synchronize).toHaveBeenCalledTimes(1);
   expect(synchronize).toHaveBeenCalledWith(
     manager,
-    expect.objectContaining({ sourceIds: [5158, 5208] })
+    expect.objectContaining({
+      sources: [
+        expect.objectContaining({ id: 5158, postponed: false }),
+        expect.objectContaining({ id: 5208, postponed: true }),
+      ],
+    })
   );
 });

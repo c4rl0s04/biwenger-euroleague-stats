@@ -1,4 +1,3 @@
-import { normalizeRoundName } from '../../rounds';
 import type { Pool } from 'pg';
 import { getBiwengerRunLeague } from '../../../api/biwenger-league-context';
 import { CONFIG } from '../../../config';
@@ -165,12 +164,7 @@ export async function syncBiwengerBoard(
           () => prepareBoardPredictions(t.content, resolve),
           t.date
         );
-        for (const row of rows)
-          if (row.result.trim())
-            predictions.push({
-              date: t.date,
-              row: { ...row, round_name: normalizeRoundName(row.round_name) },
-            });
+        for (const row of rows) predictions.push({ date: t.date, row });
         continue;
       }
 

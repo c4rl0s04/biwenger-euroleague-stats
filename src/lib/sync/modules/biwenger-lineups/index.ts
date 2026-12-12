@@ -39,7 +39,7 @@ export async function run(manager: SyncManager) {
     const { dbId, sources } = round;
     const eligible = sources.filter((s) => sourcePriority(s) >= 0);
     if (!eligible.length) continue;
-    const sourceIds = eligible.map((s) => s.id);
+
     const allFinished = sources.every((source) => source.status === 'finished');
     if (manager.forceRound && dbId !== manager.forceRound) continue;
     const row = await getRoundScheduleState(seasonId, dbId, false, manager.context.db);
@@ -81,8 +81,7 @@ export async function run(manager: SyncManager) {
     try {
       const result = await lineups.run(manager, {
         ...round,
-        sourceIds,
-        priorities: eligible.map(sourcePriority),
+        sources: eligible,
         status: isFinal ? 'finished' : 'active',
       });
       counts.rounds++;

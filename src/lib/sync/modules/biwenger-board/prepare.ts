@@ -1,3 +1,4 @@
+import { normalizeRoundName } from '../../rounds';
 import type { BiwengerBoardPage } from '../../../api/biwenger-board';
 import type { InsertFinanceParams, InsertPorraParams } from '../../../db/mutations/market';
 
@@ -9,8 +10,12 @@ export function prepareBoardPayments(
 ): InsertFinanceParams[] {
   if (kind === 'roundFinished') {
     if (!Array.isArray(content.results)) return [];
-    const results: { bonus: number; user: string | number | { id: string | number } }[] =
-      content.results;
+    const label = 'Bonus ' + (content.round?.name || 'Unknown');
+    const results: {
+      description?: unknown;
+      bonus: number;
+      user: string | number | { id: string | number };
+    }[] = content.results;
     return results
       .filter((result) => result.bonus > 0)
       .map((result) => ({
@@ -19,7 +24,10 @@ export function prepareBoardPayments(
         date,
         type: 'round_bonus',
         amount: result.bonus,
-        description: `Bonus ${content.round ? content.round.name : 'Unknown'}`,
+        description:
+          typeof result.description === 'string' && result.description.trim()
+            ? label + ' — ' + result.description.trim()
+            : label,
       }));
   }
   if (kind === 'adminTransfer') {
@@ -79,15 +87,20 @@ export function prepareBoardPredictions(
   return pool.responses
     .filter((response: any) => Boolean(response.id))
     .map((response: any) => {
-      const prediction = response.response || response.result || '';
+      const prediction = response.response ?? response.result ?? '';
       return {
         user_id: String(response.id),
         round_id: roundId,
-        round_name: round.name || 'Unknown Round',
-        result: Array.isArray(prediction) ? prediction.join('-') : String(prediction),
+        round_name: normalizeRoundName(round.name) || 'Unknown Round',
+        result: Array.isArray(prediction)
+          ? prediction.some((value) => value == null || !String(value).trim())
+            ? ''
+            : prediction.join('-')
+          : String(prediction),
         aciertos: response.hits ?? response.points ?? null,
       };
-    });
+    })
+    .filter((row: InsertPorraParams) => row.result.trim().length > 0);
 }
 
 export function prepareBoardPage(page: BiwengerBoardPage, cutoff: Date) {

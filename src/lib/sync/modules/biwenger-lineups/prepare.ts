@@ -17,7 +17,7 @@ const managerRow = z.object({
     })
     .nullish(),
 });
-const standings = z.array(managerRow);
+const standings = z.array(z.object({ id: managerId }).passthrough());
 const source = z.object({
   data: z.object({
     round: z.object({ standings: z.unknown().optional() }).nullish(),
@@ -44,25 +44,40 @@ export function prepareLineups(
     );
 
   const snapshots = [];
-  const seen = new Set<string>();
-  for (const { id, name, lineup } of members.data) {
-    const user = { id: String(id), name };
-    if (seen.has(user.id)) throw new Error(`Duplicate manager ${user.id} in round ${round.id}.`);
-    seen.add(user.id);
+  const invalid = new Map<string, string>();
+  const groups = Map.groupBy(members.data, (member) => String(member.id));
+  for (const [key, entries] of Array.from(groups)) {
+    if (entries.length !== 1) {
+      invalid.set(key, 'duplicate_manager');
+      continue;
+    }
+    const member = managerRow.safeParse(entries[0]);
+    if (!member.success) {
+      invalid.set(key, member.error.issues[0]?.path.join('.') || 'invalid_manager');
+      continue;
+    }
+    const { name, lineup } = member.data;
+    const user = { id: key, name };
     if (!Array.isArray(lineup?.players)) continue;
 
     const players = slots.safeParse(lineup.players);
-    if (!players.success) throw new Error(`Invalid lineup snapshot for manager ${id}; retained.`);
+    if (!players.success) {
+      invalid.set(key, 'invalid_slots');
+      continue;
+    }
     const present = players.data.filter(Boolean);
-    if (new Set(present).size !== present.length)
-      throw new Error(`Invalid lineup snapshot for manager ${id}; retained.`);
+    if (new Set(present).size !== present.length) {
+      invalid.set(key, 'duplicate_player');
+      continue;
+    }
 
     const captain = captainSlot.safeParse(lineup.captain);
     if (
       !captain.success ||
       (captain.data != null && !players.data.slice(0, 5).includes(captain.data))
     ) {
-      throw new Error(`Invalid captain in round snapshot for manager ${id}.`);
+      invalid.set(key, 'invalid_captain');
+      continue;
     }
 
     const rows: UpsertLineupParams[] = players.data.flatMap((id, index) =>
@@ -92,8 +107,13 @@ export function prepareLineups(
             alineacion: lineup.type == null ? null : String(lineup.type),
           }
         : undefined;
-    const partial = !explicitEmpty && (rows.length === 0 || players.data.length < 5);
+    const partial = !explicitEmpty && rows.length < 5;
     snapshots.push({ user, rows, result, partial });
   }
-  return { managerIds: Array.from(seen), fetchedManagers: members.data.length, snapshots };
+  return {
+    invalid,
+    managerIds: Array.from(groups.keys()),
+    fetchedManagers: groups.size,
+    snapshots,
+  };
 }

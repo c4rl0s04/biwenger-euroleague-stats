@@ -1,3 +1,4 @@
+import { sourcePriority, type RoundSource } from '../../rounds';
 import type { Pool } from 'pg';
 import { fetchPlayerDetails, fetchRoundsLeague } from './retrieve';
 import { replaceLineupSnapshot } from '../../../db/mutations/lineups';
@@ -25,8 +26,7 @@ export async function syncBiwengerLineups(
     name: string;
     status: string;
     dbId?: number;
-    priorities?: number[];
-    sourceIds?: number[];
+    sources?: RoundSource[];
   },
   dependencies: LineupsDependencies = {}
 ) {
@@ -53,31 +53,33 @@ export async function syncBiwengerLineups(
   const getPlayer = dependencies.fetchPlayerDetails ?? fetchPlayerDetails;
   const savePlayer = dependencies.savePlayer ?? saveCataloguePlayer;
   const replaceSnapshot = dependencies.replaceSnapshot ?? replaceLineupSnapshot;
-  const sources: ReturnType<typeof prepareLineups>[] = [];
-  const ids = round.sourceIds ?? [round.id];
-  for (const id of ids) {
+  const sources: (ReturnType<typeof prepareLineups> & { priority: number })[] = [];
+  for (const source of round.sources ?? [{ id: round.id, postponed: false }]) {
+    const { id } = source;
     const raw = await manager.phase('retrieve', () => getRound(id), id);
-    sources.push(
-      await manager.phase(
-        'prepare',
-        () =>
-          prepareLineups(raw, {
-            id: dbRoundId,
-            name: round.name,
-            finalized: round.status === 'finished',
-          }),
-        id
-      )
+    const prepared = await manager.phase(
+      'prepare',
+      () =>
+        prepareLineups(raw, {
+          id: dbRoundId,
+          name: round.name,
+          finalized: round.status === 'finished',
+        }),
+      id
     );
+    for (const [managerId, reason] of Array.from(prepared.invalid)) {
+      manager.warn(`Biwenger round ${id}: skipped manager ${managerId} (${reason}).`);
+    }
+    sources.push({ ...prepared, priority: sourcePriority(source) });
   }
-  const { fetchedManagers, snapshots, conflicts } = await manager.phase(
+  const { fetchedManagers, snapshots, conflicts, fallback } = await manager.phase(
     'compare',
-    () => reconcileRoundSources(sources, round.priorities, round.status === 'finished'),
+    () => reconcileRoundSources(sources, round.status === 'finished'),
     dbRoundId
   );
   for (const id of conflicts)
     manager.warn(
-      `Lineup for manager ${id} in round ${dbRoundId} retained: conflicting sources ${ids.join(',')}.`
+      `Lineup for manager ${id} in round ${dbRoundId} retained: conflicting sources ${round.sources?.map((s) => s.id).join(',')}.`
     );
   counts.fetchedManagers = fetchedManagers;
   if (!snapshots.length) return counts;
@@ -116,7 +118,7 @@ export async function syncBiwengerLineups(
         dbRoundId,
         snapshots.map(({ user }) => user.id)
       );
-      return compareLineups(snapshots, saved, unavailable);
+      return compareLineups(snapshots, saved, unavailable, fallback);
     },
     dbRoundId
   );

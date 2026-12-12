@@ -34,6 +34,7 @@ export async function run(manager: SyncManager) {
     reports: 0,
     playerScores: 0,
     missingScores: 0,
+    fallbackScores: 0,
     changed: 0,
     conflicts: 0,
     contradictory: 0,
@@ -60,6 +61,7 @@ export async function run(manager: SyncManager) {
       counts.reports += result.reports;
       counts.playerScores += result.playerScores;
       counts.missingScores += result.missingScores;
+      counts.fallbackScores += result.fallbackScores;
       counts.changed += result.changed;
       counts.conflicts += Number(result.conflict);
       counts.contradictory += result.contradictory;
@@ -81,7 +83,10 @@ export async function run(manager: SyncManager) {
       ? ('no_work' as const)
       : counts.conflicts
         ? ('conflict' as const)
-        : counts.missingScores || counts.contradictory || !counts.playerScores
+        : counts.missingScores ||
+            counts.fallbackScores ||
+            counts.contradictory ||
+            !counts.playerScores
           ? ('pending' as const)
           : counts.changed
             ? ('updated' as const)

@@ -54,10 +54,17 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
     it('runs all 15 real steps, reuses persisted prerequisites and replays without changing fantasy points', async () => {
       const nick = 42134;
       const powell = 910002;
+      const extras = [910010, 910011, 910012];
       const competition = {
         data: {
           teams: { 9101: { name: 'Real Madrid' }, 9102: { name: 'Barcelona' } },
           players: {
+            ...Object.fromEntries(
+              extras.map((id) => [
+                id,
+                { name: 'Reserve ' + id, teamID: 9101, position: 1, price: 2000000 },
+              ])
+            ),
             [nick]: { name: 'SMITH JR.', teamID: 9101, position: 1, price: 2500000 },
             [powell]: { name: 'Dwight Powell', teamID: 9102, position: 1, price: 3000000 },
           },
@@ -72,6 +79,10 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
       };
       const lookup = new Map<string, unknown>([
         [endpoints.COMPETITION_DATA, competition],
+        ...extras.map((id): [string, unknown] => [
+          endpoints.PLAYER_DETAILS(id),
+          { data: { id, prices: [[260901, 2000000]] } },
+        ]),
         [
           endpoints.PLAYER_DETAILS(nick),
           { data: { id: nick, country: 'US', height: 190, prices: [[260901, 2500000]] } },
@@ -98,7 +109,7 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
                     id: managerId,
                     name: 'Manager',
                     lineup: {
-                      players: [nick, powell, null, null, null],
+                      players: [nick, powell, ...extras],
                       captain: nick,
                       points: 15,
                       count: true,
@@ -123,7 +134,7 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
                     id: managerId,
                     name: 'Manager',
                     lineup: {
-                      players: [nick, powell, null, null, null],
+                      players: [nick, powell, ...extras],
                       captain: powell,
                       points: 23,
                       count: true,
@@ -362,6 +373,44 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         status: 'unchanged',
         counts: { changed: 0 },
       });
+      const lineupKey = endpoints.ROUND_LEAGUE(postponed.id);
+      const scoresKey = endpoints.ROUND_GAMES(postponed.id);
+      const savedLineups = lookup.get(lineupKey);
+      const savedGames = lookup.get(scoresKey);
+      for (const players of [[], [nick, null, null, null, null]]) {
+        lookup.set(lineupKey, {
+          data: {
+            round: {
+              standings: [
+                { id: managerId, name: 'Manager', lineup: { players, count: true, points: 3 } },
+              ],
+            },
+          },
+        });
+        const retained = await runSync(
+          { mode: 'bootstrap', season, step: 'biwenger-lineups' },
+          runtime
+        );
+        expect(retained.steps[0]).toMatchObject({ status: 'pending', counts: { changed: 0 } });
+        const rows = await local.pool.query(
+          'SELECT player_id, is_captain, points FROM lineups JOIN user_rounds USING(season_id,round_id,user_id) WHERE season_id=$1 AND round_id=$2',
+          [season, round.id]
+        );
+        expect(rows.rows).toHaveLength(5);
+        expect(rows.rows.find((row) => row.is_captain)).toMatchObject({
+          player_id: nick,
+          points: 15,
+        });
+      }
+      lookup.set(lineupKey, savedLineups);
+      lookup.set(scoresKey, { data: { games: [] } });
+      const retainedScores = await runSync(
+        { mode: 'routine', season, step: 'biwenger-fantasy-points' },
+        runtime
+      );
+      expect(retainedScores.steps[0]).toMatchObject({ status: 'pending', counts: { changed: 0 } });
+      expect(await getStats()).toEqual(expected);
+      lookup.set(scoresKey, savedGames);
       const isolated = await runSync(
         { mode: 'bootstrap', season, step: 'initial-squads' },
         runtime

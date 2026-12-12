@@ -1,8 +1,12 @@
+import { normalizeRoundName } from '../../rounds';
 import type { InsertFinanceParams, InsertPorraParams } from '../../../db/mutations/market';
 
 function paymentKey({ user_id, round_id, date, type, amount, description }: InsertFinanceParams) {
   // The provider localizes bonus descriptions and labels replays separately.
-  const label = type === 'round_bonus' && round_id != null ? null : description;
+  const label =
+    type === 'round_bonus' && round_id != null && description?.startsWith('Bonus ')
+      ? 'Bonus ' + normalizeRoundName(description.slice(6)).replace(/\s+/g, ' ')
+      : description;
   return JSON.stringify([user_id, round_id, date, type, amount, label]);
 }
 
@@ -24,6 +28,7 @@ export function comparePredictions(rows: InsertPorraParams[], stored: InsertPorr
   const byKey = new Map(stored.map((row) => [predictionKey(row), row]));
   return rows.flatMap((row) => {
     const expected = byKey.get(predictionKey(row));
+    if (expected?.aciertos != null && row.aciertos == null) return [];
     if (expected?.result === row.result && expected?.aciertos === row.aciertos) return [];
     return [{ row, expected }];
   });

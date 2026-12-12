@@ -5,11 +5,13 @@ export interface BiwengerRound {
   [key: string]: unknown;
 }
 
+const postponedLabel = /\((?:aplazad[ao]|postponed)\)/i;
+
 export function normalizeRoundName(name: string | undefined): string {
   if (!name) return '';
   return name
     .replace(/^Round\s+(\d+)/i, 'Jornada $1')
-    .replace(/\s*\((?:aplazad[ao]|postponed)\)\s*/i, '')
+    .replace(postponedLabel, '')
     .replace(/\s*Playoff\s*/i, '')
     .replace(/\s*Eliminatoria\s*/i, 'Eliminatoria')
     .replace(/\s*Final Four\s*/i, 'Final Four')
@@ -76,7 +78,7 @@ export function groupRounds(calendar: BiwengerRound[], resolve: (round: Biwenger
       return {
         id,
         status: source.status,
-        postponed: /\((aplazad[ao]|postponed)\)/i.test(source.name),
+        postponed: postponedLabel.test(source.name),
       };
     });
     return { ...rounds[0], dbId, sources };

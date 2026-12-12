@@ -23,6 +23,7 @@ export async function syncFantasyPoints(
   reports: number;
   playerScores: number;
   missingScores: number;
+  fallbackScores: number;
   changed: number;
   conflict: boolean;
   contradictory: number;
@@ -42,7 +43,7 @@ export async function syncFantasyPoints(
     );
     batches.push({ priority, games });
   }
-  const { scores, reports, missingScores, contradictory } = await manager.phase(
+  const { scores, reports, missingScores, contradictory, fallback } = await manager.phase(
     'prepare',
     () => reconcileScores(batches, round.dbId),
     round.id
@@ -59,7 +60,8 @@ export async function syncFantasyPoints(
               seasonId,
               round.dbId,
               scores.map((score) => score.playerId)
-            )
+            ),
+            fallback
           ),
         round.id
       )
@@ -91,6 +93,7 @@ export async function syncFantasyPoints(
     reports,
     playerScores: scores.length,
     missingScores,
+    fallbackScores: fallback.size,
     changed: applied ? changes.length : 0,
     conflict: changes.length > 0 && !applied,
     contradictory: contradictory.length,
