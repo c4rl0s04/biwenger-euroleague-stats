@@ -217,3 +217,42 @@ describe('round snapshot validation', () => {
     );
   });
 });
+
+it.each([
+  [5158, 5208],
+  [5208, 5158],
+])('reconciles round aliases starting with %i before publication', async (first, second) => {
+  const manager = {
+    context: { db: {}, seasonId: '2026-27' },
+    phase: async (_phase: string, fn: () => unknown) => fn(),
+    warn: vi.fn(),
+    countCommitted: vi.fn(),
+    countProposed: vi.fn(),
+  };
+  const replaceSnapshot = vi.fn();
+  const member = (id: number, points: number) => ({
+    id,
+    name: 'A',
+    lineup: { count: true, points, players: [1, 2, 3, 4, 5] },
+  });
+  const deps = {
+    fetchRoundsLeague: async (id: number) => ({
+      data: {
+        round: {
+          standings: [member(1, id), member(2, 30), ...(id === 5158 ? [member(3, 10)] : [])],
+        },
+      },
+    }),
+    readKnownPlayers: async () => new Set([1, 2, 3, 4, 5]),
+    readSnapshots: async () => new Map(),
+    replaceSnapshot,
+  };
+  const result = await syncBiwengerLineups(
+    manager as never,
+    { id: 5158, name: 'Jornada 23', status: 'finished', sourceIds: [first, second] },
+    deps
+  );
+  expect(result).toMatchObject({ fetchedManagers: 3, acceptedLineups: 2, changed: 2 });
+  expect(replaceSnapshot.mock.calls.map((call) => call[2])).toEqual(['2', '3']);
+  expect(manager.warn).toHaveBeenCalledWith(expect.stringContaining('conflicting sources'));
+});

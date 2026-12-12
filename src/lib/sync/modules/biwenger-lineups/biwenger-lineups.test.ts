@@ -92,6 +92,7 @@ it('reports an old finished round with saved lineups but no results without re-f
   expect(manager.warn).toHaveBeenCalledWith(
     'Lineup round 5145: incomplete final results (6/6 managers missing).'
   );
+  expect(result.status).toBe('pending');
   expect(result.counts).toMatchObject({ incompleteRounds: 1, missingResults: 6, skippedRounds: 1 });
 });
 
@@ -160,3 +161,18 @@ it.each([
     });
   }
 );
+
+it('processes both Jornada 23 IDs in one canonical publication', async () => {
+  manager.getBiwengerCompetition.mockResolvedValueOnce({
+    rounds: [
+      { ...round, id: 5208, name: 'Jornada 23 (aplazada)' },
+      { ...round, id: 5158, name: 'Jornada 23' },
+    ],
+  });
+  await run(manager as never);
+  expect(synchronize).toHaveBeenCalledTimes(1);
+  expect(synchronize).toHaveBeenCalledWith(
+    manager,
+    expect.objectContaining({ sourceIds: [5158, 5208] })
+  );
+});

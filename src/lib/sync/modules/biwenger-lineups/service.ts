@@ -5,7 +5,7 @@ import type { SyncManager } from '../../manager';
 import { getSeasonPlayerIds } from '../../repositories/sync-queries';
 import { prepareLatePlayer, saveCataloguePlayer } from '../biwenger-catalog';
 import { prepareLineups } from './prepare';
-import { compareLineups } from './compare';
+import { compareLineups, reconcileRoundSources } from './compare';
 import { applyLineupProposal } from './apply';
 import { readLineupSnapshots } from '../../repositories/lineup-snapshots';
 
@@ -20,7 +20,7 @@ export interface LineupsDependencies {
 
 export async function syncBiwengerLineups(
   manager: SyncManager,
-  round: { id: number; name: string; status: string; dbId?: number },
+  round: { id: number; name: string; status: string; dbId?: number; sourceIds?: number[] },
   dependencies: LineupsDependencies = {}
 ) {
   const counts = {
@@ -46,17 +46,32 @@ export async function syncBiwengerLineups(
   const getPlayer = dependencies.fetchPlayerDetails ?? fetchPlayerDetails;
   const savePlayer = dependencies.savePlayer ?? saveCataloguePlayer;
   const replaceSnapshot = dependencies.replaceSnapshot ?? replaceLineupSnapshot;
-  const raw = await manager.phase('retrieve', () => getRound(round.id), round.id);
-  const { fetchedManagers, snapshots } = await manager.phase(
-    'prepare',
-    () =>
-      prepareLineups(raw, {
-        id: dbRoundId,
-        name: round.name,
-        finalized: round.status === 'finished',
-      }),
+  const sources: ReturnType<typeof prepareLineups>[] = [];
+  const ids = round.sourceIds ?? [round.id];
+  for (const id of ids) {
+    const raw = await manager.phase('retrieve', () => getRound(id), id);
+    sources.push(
+      await manager.phase(
+        'prepare',
+        () =>
+          prepareLineups(raw, {
+            id: dbRoundId,
+            name: round.name,
+            finalized: round.status === 'finished',
+          }),
+        id
+      )
+    );
+  }
+  const { fetchedManagers, snapshots, conflicts } = await manager.phase(
+    'compare',
+    () => reconcileRoundSources(sources),
     dbRoundId
   );
+  for (const id of conflicts)
+    manager.warn(
+      `Lineup for manager ${id} in round ${dbRoundId} retained: conflicting sources ${ids.join(',')}.`
+    );
   counts.fetchedManagers = fetchedManagers;
   if (!snapshots.length) return counts;
   const missingIds = await manager.phase(

@@ -30,13 +30,13 @@ export async function run(manager: SyncManager) {
     changed: 0,
   };
   const now = new Date();
-  if (
-    manager.forceRound &&
-    !rounds.some((round) => manager.resolveRoundId(round) === manager.forceRound)
-  )
+  const groups = Map.groupBy(rounds, (round) => manager.resolveRoundId(round));
+  if (manager.forceRound && !groups.has(manager.forceRound))
     throw new Error('Requested canonical round is not in the provider calendar.');
-  for (const round of rounds) {
-    const dbId = manager.resolveRoundId(round);
+  for (const [dbId, sources] of Array.from(groups)) {
+    const round = sources[0];
+    const sourceIds = Array.from(new Set(sources.map((source) => source.id)));
+    const allFinished = sources.every((source) => source.status === 'finished');
     if (manager.forceRound && dbId !== manager.forceRound) continue;
     const row = await getRoundScheduleState(seasonId, dbId, false, manager.context.db);
     const lifecycle = deriveRoundLifecycle(
@@ -50,12 +50,12 @@ export async function run(manager: SyncManager) {
     );
     const effective = row.matchCount
       ? lifecycle
-      : round.status === 'finished'
+      : allFinished
         ? 'finished'
-        : round.status === 'active'
+        : sources.some((source) => source.status === 'active')
           ? 'live'
           : 'upcoming';
-    const isFinal = effective === 'finished' && round.status === 'finished';
+    const isFinal = effective === 'finished' && allFinished;
     if (isFinal) finishedRounds.add(dbId);
     const oldFinished =
       effective === 'finished' &&
@@ -71,12 +71,13 @@ export async function run(manager: SyncManager) {
       continue;
     }
     manager.log(
-      `Lineup round ${dbId}: ${effective}; provider status ${round.status || 'unknown'}.`
+      `Lineup round ${dbId}: ${effective}; sources ${sources.map((source) => source.id + '=' + source.status).join(',')}.`
     );
     // Live snapshots are useful before manager results are final; never finalize them from schedule alone.
     try {
       const result = await lineups.run(manager, {
         ...round,
+        sourceIds,
         status: isFinal ? 'finished' : 'active',
       });
       counts.rounds++;
@@ -131,12 +132,12 @@ export async function run(manager: SyncManager) {
   }
 
   return {
-    status: !counts.rounds
-      ? ('no_work' as const)
-      : counts.conflicts
-        ? ('conflict' as const)
-        : counts.incompleteRounds || counts.skippedSnapshots || counts.emptyRounds
-          ? ('pending' as const)
+    status: counts.conflicts
+      ? ('conflict' as const)
+      : counts.incompleteRounds || counts.skippedSnapshots || counts.emptyRounds
+        ? ('pending' as const)
+        : !counts.rounds
+          ? ('no_work' as const)
           : counts.changed
             ? ('updated' as const)
             : ('unchanged' as const),

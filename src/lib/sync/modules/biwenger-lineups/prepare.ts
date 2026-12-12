@@ -95,5 +95,5 @@ export function prepareLineups(
     const partial = !explicitEmpty && (rows.length === 0 || players.data.length < 5);
     snapshots.push({ user, rows, result, partial });
   }
-  return { fetchedManagers: members.data.length, snapshots };
+  return { managerIds: Array.from(seen), fetchedManagers: members.data.length, snapshots };
 }

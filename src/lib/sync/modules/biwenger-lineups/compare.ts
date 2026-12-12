@@ -23,3 +23,29 @@ export function compareLineups(
     };
   });
 }
+
+type Prepared = ReturnType<typeof prepareLineups>;
+
+export function reconcileRoundSources(sources: Prepared[]) {
+  const byManager = Map.groupBy(
+    sources.flatMap((source) => source.snapshots),
+    (snapshot) => snapshot.user.id
+  );
+  const conflicts: string[] = [];
+  const snapshots: Prepared['snapshots'] = [];
+  for (const [id, candidates] of Array.from(byManager)) {
+    const first = candidates[0];
+    if (
+      candidates.some(
+        (other) =>
+          !isDeepStrictEqual(first.rows, other.rows) ||
+          !isDeepStrictEqual(first.result, other.result) ||
+          first.partial !== other.partial
+      )
+    ) {
+      conflicts.push(id);
+    } else snapshots.push(first);
+  }
+  const fetchedManagers = new Set(sources.flatMap((source) => source.managerIds)).size;
+  return { snapshots, conflicts, fetchedManagers };
+}
