@@ -29,8 +29,12 @@ editors without Obsidian plugins.
 
 Coding agents start with [AGENTS.md](../AGENTS.md). Use [GitHub Issues](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues) for open work.
 
+Resume technical consolidation from the [roadmap and PR review queue](consolidation-roadmap.md).
+
 ## Decisions and history
 
+- [December PR review](audits/2026-12-pr-review.md) records evidence and recommendations for the consolidation queue.
+- [December architecture audit](audits/2026-12-architecture.md) maps feature boundaries, sync risks, Biwenger operations and follow-up work.
 - [Architecture decisions](decisions/README.md) explain choices that shape the system today.
 - [Migration history](migration/README.md) preserves rollout plans, reviews, and acceptance evidence.
 - [Sync and persistence audit](audits/sync-and-persistence-audit.md) records writer responsibilities and execution evidence.
