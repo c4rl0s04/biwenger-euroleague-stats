@@ -5,10 +5,13 @@ export interface BiwengerRound {
   [key: string]: unknown;
 }
 
+const postponedLabel = /\((?:aplazad[ao]|postponed)\)/i;
+
 export function normalizeRoundName(name: string | undefined): string {
   if (!name) return '';
   return name
-    .replace(/\s*\(aplazada\)\s*/i, '')
+    .replace(/^Round\s+(\d+)/i, 'Jornada $1')
+    .replace(postponedLabel, '')
     .replace(/\s*Playoff\s*/i, '')
     .replace(/\s*Eliminatoria\s*/i, 'Eliminatoria')
     .replace(/\s*Final Four\s*/i, 'Final Four')
@@ -16,7 +19,7 @@ export function normalizeRoundName(name: string | undefined): string {
 }
 
 export function isCompetitionRound(round: BiwengerRound): boolean {
-  return /Jornada|Playoff|Final Four|Eliminatoria|Play-In/i.test(round.name || '');
+  return /Jornada|^Round\s+\d+|Playoff|Final Four|Eliminatoria|Play-In/i.test(round.name || '');
 }
 
 export function canonicalRoundIds(rounds: BiwengerRound[]): Map<string, number> {
@@ -53,4 +56,31 @@ export function relevantRounds(rounds: BiwengerRound[]): BiwengerRound[] {
         name: normalized === 'Eliminatoria' ? `Eliminatoria ${eliminationIndex++}` : normalized,
       };
     });
+}
+
+export interface RoundSource {
+  id: number;
+  status?: string;
+  postponed: boolean;
+}
+
+// IDs identify sources, never revision order. A scheduled replay is not authoritative yet.
+export function sourcePriority(source: RoundSource) {
+  if (!source.postponed) return 0;
+  return source.status === 'active' || source.status === 'finished' ? 1 : -1;
+}
+
+export function groupRounds(calendar: BiwengerRound[], resolve: (round: BiwengerRound) => number) {
+  const raw = new Map(calendar.map((round) => [round.id, round]));
+  return Array.from(Map.groupBy(relevantRounds(calendar), resolve), ([dbId, rounds]) => {
+    const sources = Array.from(new Set(rounds.map((r) => r.id)), (id) => {
+      const source = raw.get(id)!;
+      return {
+        id,
+        status: source.status,
+        postponed: postponedLabel.test(source.name),
+      };
+    });
+    return { ...rounds[0], dbId, sources };
+  });
 }

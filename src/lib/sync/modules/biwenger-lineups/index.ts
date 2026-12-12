@@ -3,14 +3,16 @@ import {
   getRoundManagerResultCoverage,
   getRoundScheduleState,
 } from '../../repositories/sync-queries';
-import { relevantRounds } from '../../rounds';
+import { groupRounds, sourcePriority } from '../../rounds';
 import { deriveRoundLifecycle } from '../../../competition/public';
 import * as lineups from './service';
 
 export async function run(manager: SyncManager) {
   const seasonId = manager.context.seasonId;
   if (!seasonId) throw new Error('The writable season was not resolved.');
-  const rounds = relevantRounds((await manager.getBiwengerCompetition()).rounds);
+  const groups = groupRounds((await manager.getBiwengerCompetition()).rounds, (r) =>
+    manager.resolveRoundId(r)
+  );
   const finishedRounds = new Set<number>();
   const counts = {
     rounds: 0,
@@ -30,13 +32,15 @@ export async function run(manager: SyncManager) {
     changed: 0,
   };
   const now = new Date();
-  if (
-    manager.forceRound &&
-    !rounds.some((round) => manager.resolveRoundId(round) === manager.forceRound)
-  )
+
+  if (manager.forceRound && !groups.some((r) => r.dbId === manager.forceRound))
     throw new Error('Requested canonical round is not in the provider calendar.');
-  for (const round of rounds) {
-    const dbId = manager.resolveRoundId(round);
+  for (const round of groups) {
+    const { dbId, sources } = round;
+    const eligible = sources.filter((s) => sourcePriority(s) >= 0);
+    if (!eligible.length) continue;
+
+    const allFinished = sources.every((source) => source.status === 'finished');
     if (manager.forceRound && dbId !== manager.forceRound) continue;
     const row = await getRoundScheduleState(seasonId, dbId, false, manager.context.db);
     const lifecycle = deriveRoundLifecycle(
@@ -50,12 +54,12 @@ export async function run(manager: SyncManager) {
     );
     const effective = row.matchCount
       ? lifecycle
-      : round.status === 'finished'
+      : allFinished
         ? 'finished'
-        : round.status === 'active'
+        : sources.some((source) => source.status === 'active')
           ? 'live'
           : 'upcoming';
-    const isFinal = effective === 'finished' && round.status === 'finished';
+    const isFinal = effective === 'finished' && allFinished;
     if (isFinal) finishedRounds.add(dbId);
     const oldFinished =
       effective === 'finished' &&
@@ -71,12 +75,13 @@ export async function run(manager: SyncManager) {
       continue;
     }
     manager.log(
-      `Lineup round ${dbId}: ${effective}; provider status ${round.status || 'unknown'}.`
+      `Lineup round ${dbId}: ${effective}; sources ${sources.map((source) => source.id + '=' + source.status).join(',')}.`
     );
     // Live snapshots are useful before manager results are final; never finalize them from schedule alone.
     try {
       const result = await lineups.run(manager, {
         ...round,
+        sources: eligible,
         status: isFinal ? 'finished' : 'active',
       });
       counts.rounds++;
@@ -131,12 +136,12 @@ export async function run(manager: SyncManager) {
   }
 
   return {
-    status: !counts.rounds
-      ? ('no_work' as const)
-      : counts.conflicts
-        ? ('conflict' as const)
-        : counts.incompleteRounds || counts.skippedSnapshots || counts.emptyRounds
-          ? ('pending' as const)
+    status: counts.conflicts
+      ? ('conflict' as const)
+      : counts.incompleteRounds || counts.skippedSnapshots || counts.emptyRounds
+        ? ('pending' as const)
+        : !counts.rounds
+          ? ('no_work' as const)
           : counts.changed
             ? ('updated' as const)
             : ('unchanged' as const),

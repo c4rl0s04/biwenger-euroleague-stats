@@ -1,0 +1,22 @@
+schema: spec-driven
+
+context: |
+  Write all artifacts in English.
+  Biwenger Stats serves private EuroLeague fantasy leagues. Protect league data,
+  sessions and provider credentials. Use synthetic examples in scenarios.
+  Preserve existing HTTP contracts, cache policies and mobile/desktop information
+  parity unless the approved scope explicitly changes them.
+  Treat Vercel, Supabase and GitHub Actions sync jobs as external state.
+  Follow AGENTS.md for authorization, worktrees and focused checks. CI owns full validation.
+
+rules:
+  proposal:
+    - State what is out of scope.
+    - Link the GitHub issue when there is one.
+  specs:
+    - Describe current behavior in the affected area and express the intended outcome through testable scenarios.
+  tasks:
+    - Each task is small enough to review in one sitting and names how it is verified.
+    - When the design rests on an assumption not yet tested, the first task tests it end to end through the real client (browser, app, user CLI), not one component alone.
+    - Steps only the owner can do (signing in to a dashboard, changing a setting, creating a secret) are tasks of their own, marked "Owner:", in the order they must happen.
+    - End with a task that runs the project's check commands from AGENTS.md.
