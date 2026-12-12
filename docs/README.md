@@ -31,6 +31,7 @@ Coding agents start with [AGENTS.md](../AGENTS.md). Use [GitHub Issues](https://
 
 ## Decisions and history
 
+- [December architecture audit](audits/2026-12-architecture.md) maps feature boundaries, sync risks, Biwenger operations and follow-up work.
 - [Architecture decisions](decisions/README.md) explain choices that shape the system today.
 - [Migration history](migration/README.md) preserves rollout plans, reviews, and acceptance evidence.
 - [Sync and persistence audit](audits/sync-and-persistence-audit.md) records writer responsibilities and execution evidence.
