@@ -23,6 +23,18 @@ redesigns, dependency changes, provider operations, or API changes outside that 
 Legacy global directories remain supported during migration; they are not templates for new features.
 TypeScript/TSX is preferred at new feature boundaries; retain untouched JavaScript without bulk conversion.
 
+## Planning and commands
+
+Use the [change workflow](docs/contributing/agent-workflow.md#planning-a-change) for each task.
+Keep small fixes (S) in GitHub Issues. For features and behavior changes (M), propose an OpenSpec
+change and wait for owner approval before implementation. For architecture, data model or security
+changes (L), agree on scope and record decisions before splitting work into M changes.
+
+Use Node 24.20.0 with `npm run worktree:setup` and `npm run dev:worktree`. Run
+`openspec validate --all` for specs, `npm run skills:check` for skills, `npm run docs:check` for
+docs and `npm run test:run -- <path>` for focused tests. Follow the validation expectations below.
+Track required owner actions for external state (Vercel, Supabase, scheduled syncs) in the plan.
+
 ## Git branches and worktrees
 
 - Develop every new feature, fix, refactor, or other non-trivial change in a dedicated Git worktree.
