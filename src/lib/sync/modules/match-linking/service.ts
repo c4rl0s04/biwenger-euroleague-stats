@@ -18,8 +18,8 @@ export interface MatchesDependencies {
 
 import { applyMatchLinks, applyMatchLinksWith } from './apply';
 import { compareMatchLinks, proposeMatchLinks } from './compare';
-import { validateRoundTeams } from './prepare';
-import { readBiwengerRoundGames, retrieveSchedule } from './retrieve';
+import { mergeRoundGames, validateRoundTeams } from './prepare';
+import { readBiwengerRoundGames, retrieveSchedule, retrieveRoundGames } from './retrieve';
 import { readMatchLinks } from '../../repositories/match-links';
 
 export { closestOfficialGame, proposeMatchLinks, roundNumber } from './compare';
@@ -30,7 +30,7 @@ export { closestOfficialGame, proposeMatchLinks, roundNumber } from './compare';
  */
 export async function syncBiwengerMatches(
   manager: SyncManager,
-  round: Pick<BiwengerRound, 'id' | 'name'> & { dbId?: number },
+  round: Pick<BiwengerRound, 'id' | 'name'> & { sources?: { id: number }[]; dbId?: number },
   dependencies: MatchesDependencies = {}
 ) {
   const db = manager.context.db as any;
@@ -44,15 +44,15 @@ export async function syncBiwengerMatches(
   const fetchGames = dependencies.fetchRoundGames || readBiwengerRoundGames;
   const getMappings = dependencies.getOfficialTeamMappings || defaultGetOfficialTeamMappings;
 
-  let games: BiwengerRoundGame[];
+  let batches: BiwengerRoundGame[][];
 
   let officialGames: OfficialScheduleGame[];
   try {
-    [games, officialGames] = await manager.phase(
+    [batches, officialGames] = await manager.phase(
       'retrieve',
       () =>
         Promise.all([
-          fetchGames(round.id),
+          retrieveRoundGames(round.sources ?? [round], fetchGames),
           retrieveSchedule(manager.context, seasonId, dependencies.getSchedule),
         ]),
       round.id
@@ -61,9 +61,13 @@ export async function syncBiwengerMatches(
     throw new Error('Could not load fantasy and official match inputs.', { cause: error });
   }
 
-  await manager.phase(
+  const games = await manager.phase(
     'prepare',
-    () => validateRoundTeams(games, round.name || dbRoundId),
+    () => {
+      const games = mergeRoundGames(batches);
+      validateRoundTeams(games, round.name || dbRoundId);
+      return games;
+    },
     round.id
   );
 

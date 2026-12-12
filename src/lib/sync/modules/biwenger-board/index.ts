@@ -9,7 +9,12 @@ import {
 } from '../../repositories/board-events';
 import { getSeasonActiveUserNames, getSeasonStartDate } from '../../repositories/sync-queries';
 import { applyBoardPayments, applyBoardPredictions, saveBoardTransfer } from './apply';
-import { comparePayments, comparePredictions, predictionKey } from './compare';
+import {
+  comparePayments,
+  comparePredictions,
+  latestPredictions,
+  type PredictionEvent,
+} from './compare';
 import {
   interpretBoardTransfer,
   prepareBoardPage,
@@ -68,7 +73,10 @@ export async function syncBiwengerBoard(
   let totalFinances = 0;
   let eligible = 0;
   let conflicts = 0;
-  const seenPredictions = new Set<string>();
+  const predictions: PredictionEvent[] = [];
+  const calendar = new Map((snapshot.rounds ?? []).map((r) => [r.id, r]));
+  const resolve = (round: { id: number; name: string }) =>
+    manager.resolveRoundId(calendar.get(round.id) ?? round);
   let transfersWithMissingPlayer = 0;
   let skippedInvalidActorTransfers = 0;
   const teamNames = new Set(Object.values(teams).map((team: any) => team.name));
@@ -117,13 +125,23 @@ export async function syncBiwengerBoard(
         const kind = t.type;
         const rows = await manager.phase(
           'prepare',
-          () => prepareBoardPayments(kind, t.content, date),
+          () => prepareBoardPayments(kind, t.content, date, resolve),
           t.date
         );
         if (rows.length) {
           const pending = await manager.phase(
             'compare',
-            async () => comparePayments(rows, await readBoardPayments(pool, seasonId, date)),
+            async () => {
+              const saved = await readBoardPayments(pool, seasonId, date);
+              return comparePayments(
+                rows,
+                saved.map((row) =>
+                  row.type === 'round_bonus' && row.round_id != null && calendar.has(row.round_id)
+                    ? { ...row, round_id: resolve(calendar.get(row.round_id)!) }
+                    : row
+                )
+              );
+            },
             t.date
           );
           manager.countProposed('finances', pending.length);
@@ -143,39 +161,10 @@ export async function syncBiwengerBoard(
       if (t.type === 'bettingPool') {
         const rows = await manager.phase(
           'prepare',
-          () => prepareBoardPredictions(t.content, (round) => manager.resolveRoundId(round)),
+          () => prepareBoardPredictions(t.content, resolve),
           t.date
         );
-        const latest = rows.filter((row) => !seenPredictions.has(predictionKey(row)));
-        latest.forEach((row) => seenPredictions.add(predictionKey(row)));
-        if (latest.length) {
-          const pending = await manager.phase(
-            'compare',
-            async () =>
-              comparePredictions(
-                latest,
-                await readBoardPredictions(
-                  pool,
-                  seasonId,
-                  latest.map((row) => row.round_id)
-                )
-              ),
-            t.date
-          );
-          manager.countProposed('predictions', pending.length);
-          if (pending.length) {
-            const committed = await manager.phase(
-              'apply',
-              () => applyBoardPredictions(pool, seasonId, pending),
-              t.date
-            );
-            if (committed === null) conflicts++;
-            else if (committed > 0) {
-              manager.countCommitted('predictions', committed, t.date);
-              totalPorras += committed;
-            }
-          }
-        }
+        for (const row of rows) predictions.push({ date: t.date, row });
         continue;
       }
 
@@ -218,6 +207,32 @@ export async function syncBiwengerBoard(
     }
   }
 
+  const { rows, ambiguous } = await manager.phase('compare', () => latestPredictions(predictions));
+  if (ambiguous)
+    manager.warn(`Retained ${ambiguous} conflicting predictions with equal timestamps.`);
+  if (rows.length) {
+    const pending = await manager.phase('compare', async () =>
+      comparePredictions(
+        rows,
+        await readBoardPredictions(
+          pool,
+          seasonId,
+          rows.map((r) => r.round_id)
+        )
+      )
+    );
+    manager.countProposed('predictions', pending.length);
+    if (pending.length) {
+      const committed = await manager.phase('apply', () =>
+        applyBoardPredictions(pool, seasonId, pending)
+      );
+      if (committed === null) conflicts++;
+      else if (committed > 0) {
+        manager.countCommitted('predictions', committed, 'board');
+        totalPorras += committed;
+      }
+    }
+  }
   if (transfersWithMissingPlayer > 0) {
     (manager.warn || manager.log).call(
       manager,
@@ -238,7 +253,7 @@ export async function syncBiwengerBoard(
   return {
     status: conflicts
       ? 'conflict'
-      : skippedInvalidActorTransfers || transfersWithMissingPlayer
+      : ambiguous || skippedInvalidActorTransfers || transfersWithMissingPlayer
         ? 'pending'
         : totalTransfers || totalPorras || totalFinances
           ? 'updated'

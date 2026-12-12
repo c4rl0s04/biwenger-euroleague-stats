@@ -17,6 +17,7 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
   () => {
     const season = '2026-27';
     const date = new Date('2026-10-01T18:00:00Z');
+    const postponed = { id: 7010, name: 'Jornada 1 (aplazada)', status: 'finished' };
     const round = { id: 7001, name: 'Jornada 1', status: 'finished' };
     const endpoints = CONFIG.ENDPOINTS.BIWENGER;
     const providerLeague = '910';
@@ -53,14 +54,21 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
     it('runs all 15 real steps, reuses persisted prerequisites and replays without changing fantasy points', async () => {
       const nick = 42134;
       const powell = 910002;
+      const extras = [910010, 910011, 910012];
       const competition = {
         data: {
           teams: { 9101: { name: 'Real Madrid' }, 9102: { name: 'Barcelona' } },
           players: {
+            ...Object.fromEntries(
+              extras.map((id) => [
+                id,
+                { name: 'Reserve ' + id, teamID: 9101, position: 1, price: 2000000 },
+              ])
+            ),
             [nick]: { name: 'SMITH JR.', teamID: 9101, position: 1, price: 2500000 },
             [powell]: { name: 'Dwight Powell', teamID: 9102, position: 1, price: 3000000 },
           },
-          rounds: [round],
+          rounds: [postponed, round],
         },
       };
       const game = {
@@ -71,12 +79,47 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
       };
       const lookup = new Map<string, unknown>([
         [endpoints.COMPETITION_DATA, competition],
+        ...extras.map((id): [string, unknown] => [
+          endpoints.PLAYER_DETAILS(id),
+          { data: { id, prices: [[260901, 2000000]] } },
+        ]),
         [
           endpoints.PLAYER_DETAILS(nick),
           { data: { id: nick, country: 'US', height: 190, prices: [[260901, 2500000]] } },
         ],
         [endpoints.PLAYER_DETAILS(powell), { data: { id: powell, prices: [[260901, 3000000]] } }],
-        [endpoints.ROUND_GAMES(round.id), { data: { games: [game] } }],
+        [
+          endpoints.ROUND_GAMES(round.id),
+          {
+            data: {
+              games: [
+                { ...game, home: { ...game.home, reports: [{ player: { id: nick }, points: 8 }] } },
+              ],
+            },
+          },
+        ],
+        [endpoints.ROUND_GAMES(postponed.id), { data: { games: [game] } }],
+        [
+          endpoints.ROUND_LEAGUE(postponed.id),
+          {
+            data: {
+              round: {
+                standings: [
+                  {
+                    id: managerId,
+                    name: 'Manager',
+                    lineup: {
+                      players: [nick, powell, ...extras],
+                      captain: nick,
+                      points: 15,
+                      count: true,
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        ],
         [
           endpoints.LEAGUE_STANDINGS(providerLeague),
           { data: { standings: [{ id: managerId, name: 'Manager' }] } },
@@ -90,7 +133,12 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
                   {
                     id: managerId,
                     name: 'Manager',
-                    lineup: { players: [nick, powell], captain: nick, points: 15, count: true },
+                    lineup: {
+                      players: [nick, powell, ...extras],
+                      captain: powell,
+                      points: 23,
+                      count: true,
+                    },
                   },
                 ],
               },
@@ -103,6 +151,24 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
           endpoints.LEAGUE_BOARD(providerLeague, 0, 50),
           {
             data: [
+              {
+                type: 'roundFinished',
+                date: game.date,
+                content: {
+                  round: { id: postponed.id, name: 'Round 1 (postponed)' },
+                  results: [{ user: managerId, bonus: 400 }],
+                },
+              },
+              {
+                type: 'bettingPool',
+                date: game.date,
+                content: {
+                  pool: {
+                    round: postponed,
+                    responses: [{ id: managerId, response: [1, 2], hits: 1 }],
+                  },
+                },
+              },
               {
                 type: 'transfer',
                 date: game.date,
@@ -291,6 +357,14 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         ).rows
       ).toEqual([{ player_id: nick, price: 2500000 }]);
 
+      const boardReplay = await runSync(
+        { mode: 'bootstrap', season, step: 'biwenger-board' },
+        runtime
+      );
+      expect(boardReplay.steps[0]).toMatchObject({
+        status: 'unchanged',
+        counts: { finances: 0, pools: 0 },
+      });
       const routine = await runSync({ mode: 'routine', season }, runtime);
       expect(routine.status).toBe('completed');
       expect(
@@ -299,6 +373,44 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         status: 'unchanged',
         counts: { changed: 0 },
       });
+      const lineupKey = endpoints.ROUND_LEAGUE(postponed.id);
+      const scoresKey = endpoints.ROUND_GAMES(postponed.id);
+      const savedLineups = lookup.get(lineupKey);
+      const savedGames = lookup.get(scoresKey);
+      for (const players of [[], [nick, null, null, null, null]]) {
+        lookup.set(lineupKey, {
+          data: {
+            round: {
+              standings: [
+                { id: managerId, name: 'Manager', lineup: { players, count: true, points: 3 } },
+              ],
+            },
+          },
+        });
+        const retained = await runSync(
+          { mode: 'bootstrap', season, step: 'biwenger-lineups' },
+          runtime
+        );
+        expect(retained.steps[0]).toMatchObject({ status: 'pending', counts: { changed: 0 } });
+        const rows = await local.pool.query(
+          'SELECT player_id, is_captain, points FROM lineups JOIN user_rounds USING(season_id,round_id,user_id) WHERE season_id=$1 AND round_id=$2',
+          [season, round.id]
+        );
+        expect(rows.rows).toHaveLength(5);
+        expect(rows.rows.find((row) => row.is_captain)).toMatchObject({
+          player_id: nick,
+          points: 15,
+        });
+      }
+      lookup.set(lineupKey, savedLineups);
+      lookup.set(scoresKey, { data: { games: [] } });
+      const retainedScores = await runSync(
+        { mode: 'routine', season, step: 'biwenger-fantasy-points' },
+        runtime
+      );
+      expect(retainedScores.steps[0]).toMatchObject({ status: 'pending', counts: { changed: 0 } });
+      expect(await getStats()).toEqual(expected);
+      lookup.set(scoresKey, savedGames);
       const isolated = await runSync(
         { mode: 'bootstrap', season, step: 'initial-squads' },
         runtime
@@ -368,6 +480,13 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         'UPDATE market_values SET price = price + 1 WHERE season_id = $1 AND player_id = $2',
         [season, nick]
       );
+      for (const table of ['finances', 'porras', 'matches', 'user_rounds']) {
+        const { rows } = await local.pool.query(
+          `SELECT round_id FROM ${table} WHERE season_id=$1`,
+          [season]
+        );
+        expect(rows, table).toEqual([{ round_id: round.id }]);
+      }
       const staleCoverage = await runSync(
         { mode: 'bootstrap', season, step: 'initial-squads' },
         runtime

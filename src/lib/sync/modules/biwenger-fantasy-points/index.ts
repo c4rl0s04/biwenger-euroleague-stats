@@ -3,7 +3,7 @@ import {
   getFantasyPointLiveRounds,
   hasActiveMatchesInWindow,
 } from '../../repositories/sync-queries';
-import { relevantRounds } from '../../rounds';
+import { groupRounds } from '../../rounds';
 import { syncFantasyPoints } from './service';
 import { readBiwengerRoundGames } from './retrieve';
 import { validateBiwengerRoundSeason } from '../../preflight';
@@ -12,7 +12,7 @@ export async function run(manager: SyncManager) {
   const seasonId = manager.context.seasonId;
   if (!seasonId) throw new Error('The writable season was not resolved.');
   const snapshot = await manager.phase('retrieve', () => manager.getBiwengerCompetition());
-  const rounds = relevantRounds(snapshot.rounds);
+  const rounds = groupRounds(snapshot.rounds, (r) => manager.resolveRoundId(r));
   const liveIds =
     manager.mode === 'live'
       ? new Set(
@@ -21,11 +21,10 @@ export async function run(manager: SyncManager) {
       : null;
   const selected = [];
   for (const round of rounds) {
-    const dbId = manager.resolveRoundId(round);
+    const dbId = round.dbId;
     const eligible = liveIds
       ? liveIds.has(dbId)
-      : round.status === 'active' ||
-        round.status === 'finished' ||
+      : round.sources.some((s) => s.status === 'active' || s.status === 'finished') ||
         (await hasActiveMatchesInWindow(seasonId, dbId, manager.context.db));
     if (eligible) selected.push({ ...round, dbId });
   }
@@ -35,6 +34,7 @@ export async function run(manager: SyncManager) {
     reports: 0,
     playerScores: 0,
     missingScores: 0,
+    fallbackScores: 0,
     changed: 0,
     conflicts: 0,
     contradictory: 0,
@@ -61,6 +61,7 @@ export async function run(manager: SyncManager) {
       counts.reports += result.reports;
       counts.playerScores += result.playerScores;
       counts.missingScores += result.missingScores;
+      counts.fallbackScores += result.fallbackScores;
       counts.changed += result.changed;
       counts.conflicts += Number(result.conflict);
       counts.contradictory += result.contradictory;
@@ -82,7 +83,10 @@ export async function run(manager: SyncManager) {
       ? ('no_work' as const)
       : counts.conflicts
         ? ('conflict' as const)
-        : counts.missingScores || counts.contradictory || !counts.playerScores
+        : counts.missingScores ||
+            counts.fallbackScores ||
+            counts.contradictory ||
+            !counts.playerScores
           ? ('pending' as const)
           : counts.changed
             ? ('updated' as const)
