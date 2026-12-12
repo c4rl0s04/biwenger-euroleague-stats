@@ -19,20 +19,20 @@ export interface UpsertMatchParams {
   away_id: number;
   date: string | null; // timestamp or string date
   status: string;
-  home_score: number | null;
-  away_score: number | null;
-  home_score_regtime: number | null;
-  away_score_regtime: number | null;
-  home_q1: number | null;
-  away_q1: number | null;
-  home_q2: number | null;
-  away_q2: number | null;
-  home_q3: number | null;
-  away_q3: number | null;
-  home_q4: number | null;
-  away_q4: number | null;
-  home_ot: number | null;
-  away_ot: number | null;
+  home_score?: number | null;
+  away_score?: number | null;
+  home_score_regtime?: number | null;
+  away_score_regtime?: number | null;
+  home_q1?: number | null;
+  away_q1?: number | null;
+  home_q2?: number | null;
+  away_q2?: number | null;
+  home_q3?: number | null;
+  away_q3?: number | null;
+  home_q4?: number | null;
+  away_q4?: number | null;
+  home_ot?: number | null;
+  away_ot?: number | null;
   official_game_code?: number | null;
   arena_code?: string | null;
   arena_name?: string | null;
@@ -117,21 +117,8 @@ export function prepareMatchMutations(
         )
         ON CONFLICT(season_id, round_id, home_id, away_id) DO UPDATE SET
           round_name=excluded.round_name,
-          status=excluded.status,
-          home_score=COALESCE(excluded.home_score,matches.home_score),
-          away_score=COALESCE(excluded.away_score,matches.away_score),
-          home_score_regtime=COALESCE(excluded.home_score_regtime,matches.home_score_regtime),
-          away_score_regtime=COALESCE(excluded.away_score_regtime,matches.away_score_regtime),
-          home_q1=COALESCE(excluded.home_q1,matches.home_q1),
-          away_q1=COALESCE(excluded.away_q1,matches.away_q1),
-          home_q2=COALESCE(excluded.home_q2,matches.home_q2),
-          away_q2=COALESCE(excluded.away_q2,matches.away_q2),
-          home_q3=COALESCE(excluded.home_q3,matches.home_q3),
-          away_q3=COALESCE(excluded.away_q3,matches.away_q3),
-          home_q4=COALESCE(excluded.home_q4,matches.home_q4),
-          away_q4=COALESCE(excluded.away_q4,matches.away_q4),
-          home_ot=COALESCE(excluded.home_ot,matches.home_ot),
-          away_ot=COALESCE(excluded.away_ot,matches.away_ot),
+          status=CASE WHEN matches.status IN ('live', 'finished') THEN matches.status
+                      ELSE EXCLUDED.status END,
           date=COALESCE(excluded.date,matches.date),
           official_game_code=COALESCE(excluded.official_game_code,matches.official_game_code),
           arena_code=COALESCE(excluded.arena_code,matches.arena_code),
@@ -146,20 +133,20 @@ export function prepareMatchMutations(
         params.away_id,
         params.date,
         params.status,
-        params.home_score,
-        params.away_score,
-        params.home_score_regtime,
-        params.away_score_regtime,
-        params.home_q1,
-        params.away_q1,
-        params.home_q2,
-        params.away_q2,
-        params.home_q3,
-        params.away_q3,
-        params.home_q4,
-        params.away_q4,
-        params.home_ot,
-        params.away_ot,
+        params.home_score ?? null,
+        params.away_score ?? null,
+        params.home_score_regtime ?? null,
+        params.away_score_regtime ?? null,
+        params.home_q1 ?? null,
+        params.away_q1 ?? null,
+        params.home_q2 ?? null,
+        params.away_q2 ?? null,
+        params.home_q3 ?? null,
+        params.away_q3 ?? null,
+        params.home_q4 ?? null,
+        params.away_q4 ?? null,
+        params.home_ot ?? null,
+        params.away_ot ?? null,
         params.official_game_code ?? null,
         params.arena_code ?? null,
         params.arena_name ?? null,

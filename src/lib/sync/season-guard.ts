@@ -33,6 +33,8 @@ function shouldAllowFrozenOverride(): boolean {
 export interface AssertSyncSeasonOptions {
   explicitSeasonId?: string;
   skipEnvValidation?: boolean;
+  requireBiwenger?: boolean;
+  requireDatabase?: boolean;
 }
 
 export async function assertSyncSeasonWritable(
@@ -46,7 +48,11 @@ export async function assertSyncSeasonWritable(
 
   if (!opts.skipEnvValidation) {
     try {
-      validateSeasonConfig();
+      validateSeasonConfig({
+        requireBiwenger: opts.requireBiwenger,
+        requireToken: opts.requireBiwenger,
+        requireDatabase: opts.requireDatabase,
+      });
     } catch (error) {
       throw new SyncSeasonGuardError(
         'INVALID_SEASON_CONFIG',

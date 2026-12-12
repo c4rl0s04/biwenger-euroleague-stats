@@ -4,7 +4,7 @@ import { runMigrations } from '../db/migrate';
 import { applyManifest, preview, snapshot } from './sync';
 import { hash, manifestSchema, SEASON, type Asset } from './types';
 import { prepareOfficialMappingMutations } from '../../src/lib/db/mutations/official/mappings';
-import { reconcilePlayerMappings } from '../../src/lib/sync/services/euroleague/mappings';
+import { reconcilePlayerMappings } from '../../src/lib/sync/modules/euroleague-master-data/mappings';
 
 it.runIf(process.env.RUN_IMAGE_DB_TESTS === 'true')(
   'imports portraits by official code and preserves the source preference across API syncs',
@@ -93,7 +93,21 @@ it.runIf(process.env.RUN_IMAGE_DB_TESTS === 'true')(
         updatedPortraits: 2,
         updatedCrests: 1,
       });
-      await applyManifest(db, manifest, digest);
+      expect(await applyManifest(db, manifest, digest)).toEqual({
+        updatedPortraits: 0,
+        updatedCrests: 0,
+      });
+      const stale = manifestSchema.parse({
+        ...manifest,
+        entries: manifest.entries.map((entry) =>
+          entry.code === 'P000901'
+            ? { ...entry, url: 'https://media-cdn.cortextech.io/older.png' }
+            : entry
+        ),
+      });
+      await expect(applyManifest(db, stale, hash(stale))).rejects.toThrow(
+        'Official image changed after comparison'
+      );
 
       const after = await snapshot(db);
       expect(after.mappings).toHaveLength(3);

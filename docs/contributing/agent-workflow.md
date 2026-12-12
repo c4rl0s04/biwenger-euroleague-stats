@@ -14,6 +14,35 @@ status: active
 link to it. [Application layers](../architecture/application-layers.md) describes the current
 request boundaries. Track open work in [GitHub Issues](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues).
 
+## Planning a change
+
+Start one session per change in the task worktree root. Use GitHub Issues for status and link the
+issue from the proposal. Keep private league data and credentials out of examples.
+
+- **S** — Record the goal and acceptance criteria in an issue, test the fix and open a PR.
+  If expected behavior changes, pause and switch to M.
+- **M** — Use OpenSpec for one independently reviewable outcome. Split unrelated goals into
+  separate changes.
+- **L** — Agree on users, constraints and exclusions in a brief. Record durable decisions as
+  ADRs before planning individual M changes.
+
+Install the CLI once per development environment with `npm install -g @fission-ai/openspec@2.3.0`
+and disable telemetry with `openspec config set telemetry.enabled false`. Project skills are
+versioned for Codex and Claude Code. Open a fresh session after checkout to discover them.
+
+1. Use `openspec-explore` for unresolved questions. Identify who needs the change, how it works
+   today, what should improve and how success will be measured.
+2. Use `openspec-propose` to create `openspec/changes/<change>/`. Review the proposal and exclusions,
+   delta specs with testable scenarios, design and ordered tasks with verification steps.
+   Specify only the affected behavior. Check with `openspec validate <change> --strict`.
+3. Wait for owner approval. If scope changes, use `openspec-update-change` and confirm the revised
+   plan before proceeding. Use `openspec-apply-change` to implement approved tasks and record
+   progress in `tasks.md`. Resume with `openspec status --change <change>`.
+4. Check acceptance scenarios, run focused checks and `openspec validate --all`, then attach evidence
+   to the draft PR. CI runs the full checks. The owner reviews and merges.
+5. After integration, use `openspec-archive-change` in a follow-up worktree from updated main.
+   Review the resulting changes to `openspec/specs/`, validate again and submit the archive for review.
+
 ## Worktree setup
 
 Use Node **24.20.0**, pinned in [.nvmrc](../../.nvmrc) and [.node-version](../../.node-version).

@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { writeFile } from 'node:fs/promises';
 import { chromium, type Page } from 'playwright';
@@ -9,17 +11,7 @@ import {
   SEASON,
   DEFAULT_COLLECTION_PATH,
   normalizeEuroleaguePlayerCode,
-  normalizeCountry,
-  parseSpanishDate,
 } from './types';
-
-const { values } = parseArgs({
-  options: {
-    output: { type: 'string', default: DEFAULT_COLLECTION_PATH },
-    headless: { type: 'boolean', default: true },
-    rosters: { type: 'boolean', default: true },
-  },
-});
 
 const origin = 'https://www.euroleaguebasketball.net';
 const playerSelector = 'main a[href*="/players/"]';
@@ -53,79 +45,17 @@ async function images(page: Page) {
   );
 }
 
-interface ScrapedProfile {
-  dorsal: string | null;
-  position: string | null;
-  height: number | null;
-  country: string | null;
-  birthDate: string | null;
-  portraitCandidates: { alt: string; source: string }[];
-}
-
-async function scrapeProfile(page: Page): Promise<ScrapedProfile> {
-  return page.evaluate(() => {
-    const ldJsons = Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map(
-      (s) => {
-        try {
-          return JSON.parse(s.textContent || '');
-        } catch {
-          return null;
-        }
-      }
-    );
-    const athlete = ldJsons.find((j) => j?.athlete)?.athlete;
-
-    const ps = Array.from(document.querySelectorAll('p')).map((p) => p.textContent?.trim() || '');
-
-    let dorsal: string | null = null;
-    let position: string | null = null;
-    const dorsalIdx = ps.findIndex((t) => /^#\d+$/.test(t));
-    if (dorsalIdx !== -1) {
-      dorsal = ps[dorsalIdx].replace('#', '');
-      if (ps[dorsalIdx + 1] === '•' && ps[dorsalIdx + 2]) {
-        position = ps[dorsalIdx + 2];
-      }
-    }
-
-    let height: number | null = null;
-    const alturaIdx = ps.findIndex((t) => t.toLowerCase() === 'altura');
-    if (alturaIdx !== -1 && ps[alturaIdx + 1]) {
-      const m = ps[alturaIdx + 1].match(/(\d+)\s*cm/i);
-      if (m) height = parseInt(m[1], 10);
-    }
-
-    let country: string | null = athlete?.nationality || null;
-    if (!country) {
-      const nacIdx = ps.findIndex((t) => t.toLowerCase() === 'nacionalidad');
-      if (nacIdx !== -1 && ps[nacIdx + 1]) country = ps[nacIdx + 1];
-    }
-
-    let birthDate: string | null = null;
-    if (athlete?.birthDate) {
-      birthDate = athlete.birthDate.split('T')[0];
-    } else {
-      const nacIdx = ps.findIndex((t) => t.toLowerCase() === 'nacido');
-      if (nacIdx !== -1 && ps[nacIdx + 1]) {
-        birthDate = ps[nacIdx + 1];
-      }
-    }
-
-    const imgs = Array.from(document.querySelectorAll('main img'));
-    const portraitCandidates = imgs.map((i) => ({
-      alt: i.getAttribute('alt') || '',
+function profilePortraits(page: Page) {
+  return page.locator('main img').evaluateAll((images) =>
+    images.map((image) => ({
+      alt: image.getAttribute('alt') || '',
       source:
-        i.getAttribute('data-srcset') || i.getAttribute('srcset') || i.getAttribute('src') || '',
-    }));
-
-    return {
-      dorsal,
-      position,
-      height,
-      country,
-      birthDate,
-      portraitCandidates,
-    };
-  });
+        image.getAttribute('data-srcset') ||
+        image.getAttribute('srcset') ||
+        image.getAttribute('src') ||
+        '',
+    }))
+  );
 }
 
 export async function collect(page: Page, rosterOnly = true) {
@@ -214,37 +144,22 @@ export async function collect(page: Page, rosterOnly = true) {
     const name = portrait?.alt || p.name;
     const playerPage = origin + p.href;
 
-    let profile: ScrapedProfile = {
-      dorsal: null,
-      position: null,
-      height: null,
-      country: null,
-      birthDate: null,
-      portraitCandidates: [],
-    };
+    let portraits: Awaited<ReturnType<typeof profilePortraits>> = [];
 
     try {
       await page.goto(playerPage, { waitUntil: 'domcontentloaded' });
-      profile = await scrapeProfile(page);
+      portraits = await profilePortraits(page);
     } catch {
       await new Promise((r) => setTimeout(r, 1000));
       try {
         await page.goto(playerPage, { waitUntil: 'domcontentloaded' });
-        profile = await scrapeProfile(page);
+        portraits = await profilePortraits(page);
       } catch (retryErr) {
         console.error(`Failed to visit profile for ${name}:`, retryErr);
       }
     }
 
-    const birthDate = profile.birthDate
-      ? profile.birthDate.includes('-')
-        ? profile.birthDate
-        : parseSpanishDate(profile.birthDate)
-      : null;
-
-    const country = normalizeCountry(profile.country);
-
-    const url = portraitUrl(name, profile.portraitCandidates) || portraitUrl(name, p.images);
+    const url = portraitUrl(name, portraits) || portraitUrl(name, p.images);
 
     assets.push({
       kind: 'player',
@@ -254,11 +169,6 @@ export async function collect(page: Page, rosterOnly = true) {
       teamName: memberships.get(code)?.name || null,
       page: playerPage,
       url: url || null,
-      country,
-      birthDate,
-      height: profile.height,
-      dorsal: profile.dorsal,
-      position: profile.position,
     });
 
     if ((idx + 1) % 25 === 0 || idx + 1 === uniquePlayers.length) {
@@ -281,6 +191,13 @@ export async function collect(page: Page, rosterOnly = true) {
 }
 
 async function main() {
+  const { values } = parseArgs({
+    options: {
+      output: { type: 'string', default: DEFAULT_COLLECTION_PATH },
+      headless: { type: 'boolean', default: true },
+      rosters: { type: 'boolean', default: true },
+    },
+  });
   const browser = await chromium.launch({ headless: values.headless ?? true });
   try {
     const page = await browser.newPage();
@@ -295,7 +212,7 @@ async function main() {
   }
 }
 
-if (process.argv[1]?.endsWith('collect.ts')) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((err) => {
     console.error('Scrape collection failed:', err instanceof Error ? err.message : err);
     process.exitCode = 1;

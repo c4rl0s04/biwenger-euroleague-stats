@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { replaceLineupSnapshot } from './lineup-snapshot';
+import { replaceLineupSnapshot } from '../../db/mutations/lineups';
 it.each([false, true])(
   'replaces all rows on one connection and rolls back failures: %s',
   async (fail) => {

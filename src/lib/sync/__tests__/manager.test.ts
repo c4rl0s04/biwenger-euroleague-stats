@@ -31,7 +31,7 @@ describe('SyncManager', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockDb.connect.mockResolvedValue({
-      query: vi.fn(async () => ({ rows: [{ locked: true }] })),
+      query: vi.fn(async () => ({ rows: [{ locked: true, unlocked: true }] })),
       release: vi.fn(),
     });
   });
@@ -70,6 +70,56 @@ describe('SyncManager', () => {
     expect(terminalLines).toContain('Not run      2');
   });
 
+  it('returns phase failure and committed units, and leaves dependent work blocked', async () => {
+    const { SyncManager } = await import('../manager');
+    const manager = new SyncManager({ useAdvisoryLock: false });
+    manager.addStep(
+      definition('source', async (sync: InstanceType<typeof SyncManager>) => {
+        await sync.phase('apply', () => sync.countCommitted('games'), 91);
+        await sync.phase(
+          'apply',
+          () => {
+            throw new Error('transaction failed');
+          },
+          92
+        );
+      })
+    );
+    const downstream = vi.fn();
+    manager.addStep(definition('downstream', downstream, ['source']));
+
+    const result = await manager.run();
+    expect(result.status).toBe('failed');
+    expect(result.steps).toMatchObject([
+      {
+        stepId: 'source',
+        status: 'failed',
+        counts: { games: 1 },
+        phases: [
+          { phase: 'apply', unitId: 91, status: 'completed' },
+          { phase: 'apply', unitId: 92, status: 'failed' },
+        ],
+      },
+      { stepId: 'downstream', status: 'blocked' },
+    ]);
+    expect(downstream).not.toHaveBeenCalled();
+  });
+
+  it('can borrow the same pool for two separate invocations', async () => {
+    const { runSync } = await import('../run-sync');
+    const { createEuroleagueClient } = await import('../../api/euroleague/runtime');
+    const runtime = { db: mockDb as never, euroleague: createEuroleagueClient() };
+    mockDb.query.mockResolvedValue({ rows: [], rowCount: 0 });
+    const request = { mode: 'bootstrap', step: 'user-colors' } as const;
+
+    const first = await runSync(request, runtime);
+    const second = await runSync(request, runtime);
+    expect(first.runId).not.toBe(second.runId);
+    expect(first.steps).toMatchObject([{ stepId: 'user-colors', status: 'no_work' }]);
+    expect(second.steps).toMatchObject([{ stepId: 'user-colors', status: 'no_work' }]);
+    expect(mockDb.end).not.toHaveBeenCalled();
+  });
+
   it('dispatches failed step details to the observability layer', async () => {
     const observability = await import('../../observability/sync-sentry');
     const spy = vi.spyOn(observability, 'captureSyncError');
@@ -94,8 +144,8 @@ describe('SyncManager', () => {
 
   it('drains in-flight EuroLeague games before releasing the lock after a failure', async () => {
     const { SyncManager } = await import('../manager');
-    const { run } = await import('../steps/euroleague-games');
-    const officialStats = await import('../services/euroleague/games');
+    const { run } = await import('../modules/euroleague-games/index');
+    const officialStats = await import('../modules/euroleague-games/game');
     const manager = new SyncManager();
     const first = Promise.withResolvers<Awaited<ReturnType<typeof officialStats.runGame>>>();
     const second = Promise.withResolvers<Awaited<ReturnType<typeof officialStats.runGame>>>();
@@ -110,7 +160,7 @@ describe('SyncManager', () => {
       })
       .mockResolvedValue({ status: 'not_available_yet' });
     const lockClient = {
-      query: vi.fn(async () => ({ rows: [{ locked: true }] })),
+      query: vi.fn(async () => ({ rows: [{ locked: true, unlocked: true }] })),
       release: vi.fn(),
     };
     mockDb.connect.mockResolvedValue(lockClient);
@@ -450,7 +500,7 @@ describe('SyncManager', () => {
       const client = {
         query: vi.fn(async (sql: string) => {
           events.push(sql);
-          return { rows: [{ locked: true }] };
+          return { rows: [{ locked: true, unlocked: true }] };
         }),
         release: vi.fn(() => {
           events.push('release');

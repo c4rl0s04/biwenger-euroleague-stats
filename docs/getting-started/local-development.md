@@ -46,7 +46,7 @@ Check that the sync completed and that the intended manager appears in the loade
 
 ## 3. Provision the first login and start the app
 
-The [membership sync](../../src/lib/sync/services/biwenger/users.ts) creates manager records.
+The [membership sync](../../src/lib/sync/modules/biwenger-users) creates manager records.
 The setup wizard's `ACCESS_PASSWORD` is separate from the per-manager bcrypt hash used by
 Auth.js. The repository currently has no interactive first-account provisioning command.
 For a fresh database, an authorized maintainer must generate a bcrypt hash locally and provision

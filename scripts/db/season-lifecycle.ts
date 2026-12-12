@@ -1,10 +1,10 @@
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as dotenv from 'dotenv';
-import pg from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { getSeasonConfig, validateSeasonConfig } from '../../src/lib/config';
 import { createCliPool } from '../../src/lib/db/cli';
-
-dotenv.config({ path: '.env.local' });
-dotenv.config();
+import { inTransaction } from '../../src/lib/db/transaction';
 
 const SYNC_LOCK_KEYS = [823744, 823745];
 
@@ -14,55 +14,43 @@ function requireBackupConfirmation() {
   }
 }
 
-async function assertNoSyncRunning(pool: pg.Pool) {
-  const acquired: number[] = [];
-
-  try {
+export function withSeasonLifecycleLock<T>(
+  pool: Pick<Pool, 'connect'>,
+  run: (client: PoolClient) => Promise<T>
+): Promise<T> {
+  return inTransaction(pool, async (client) => {
     for (const key of SYNC_LOCK_KEYS) {
-      const result = await pool.query<{ locked: boolean }>(
-        'SELECT pg_try_advisory_lock($1) AS locked',
+      const result = await client.query<{ locked: boolean }>(
+        'SELECT pg_try_advisory_xact_lock($1) AS locked',
         [key]
       );
       if (!result.rows[0]?.locked) {
         throw new Error(`A sync appears to be running; advisory lock ${key} is unavailable.`);
       }
-      acquired.push(key);
     }
-  } finally {
-    for (const key of acquired) {
-      await pool.query('SELECT pg_advisory_unlock($1)', [key]);
-    }
-  }
+    return run(client);
+  });
 }
 
-async function freezeSeason(pool: pg.Pool) {
+async function freezeSeason(pool: Pool) {
   if (!process.env.SEASON_ID?.trim()) {
     throw new Error('SEASON_ID is required when freezing a season.');
   }
   const seasonId = getSeasonConfig().ID;
   requireBackupConfirmation();
-  await assertNoSyncRunning(pool);
-
-  const result = await pool.query(
-    `
-    UPDATE seasons
-    SET status = 'frozen',
-        frozen_at = COALESCE(frozen_at, NOW()),
-        updated_at = NOW()
-    WHERE id = $1
-    RETURNING id, status, frozen_at
-  `,
-    [seasonId]
-  );
-
-  if (result.rowCount !== 1) {
-    throw new Error(`Season ${seasonId} was not found.`);
-  }
-
-  console.log(`Season ${seasonId} frozen at ${result.rows[0].frozen_at}.`);
+  const frozen = await withSeasonLifecycleLock(pool, async (client) => {
+    const result = await client.query<{ frozen_at: Date }>(
+      `UPDATE seasons SET status = 'frozen', frozen_at = COALESCE(frozen_at, NOW()), updated_at = NOW()
+       WHERE id = $1 RETURNING frozen_at`,
+      [seasonId]
+    );
+    if (result.rowCount !== 1) throw new Error(`Season ${seasonId} was not found.`);
+    return result.rows[0];
+  });
+  console.log(`Season ${seasonId} frozen at ${frozen.frozen_at}.`);
 }
 
-async function createNextSeason(pool: pg.Pool) {
+async function createNextSeason(pool: Pool) {
   const configuredSeason = validateSeasonConfig({ requireToken: false });
   const seasonId =
     process.env.NEXT_SEASON_ID?.trim() || process.env.SEASON_ID?.trim() || configuredSeason.ID;
@@ -78,11 +66,8 @@ async function createNextSeason(pool: pg.Pool) {
     process.env.BIWENGER_LEAGUE_ID?.trim() || configuredSeason.BIWENGER_LEAGUE_ID;
 
   requireBackupConfirmation();
-  await assertNoSyncRunning(pool);
-
-  await pool.query('BEGIN');
-  try {
-    const active = await pool.query<{ id: string }>(
+  const ready = await withSeasonLifecycleLock(pool, async (client) => {
+    const active = await client.query<{ id: string }>(
       "SELECT id FROM seasons WHERE status = 'active'"
     );
     if (active.rowCount && active.rows.some((row) => row.id !== seasonId)) {
@@ -91,7 +76,7 @@ async function createNextSeason(pool: pg.Pool) {
       );
     }
 
-    const inserted = await pool.query(
+    const inserted = await client.query(
       `
       INSERT INTO seasons (
         id,
@@ -142,12 +127,9 @@ async function createNextSeason(pool: pg.Pool) {
       ]
     );
 
-    await pool.query('COMMIT');
-    console.log(`Season ${seasonId} ready:`, inserted.rows[0]);
-  } catch (error) {
-    await pool.query('ROLLBACK');
-    throw error;
-  }
+    return inserted.rows[0];
+  });
+  console.log(`Season ${seasonId} ready:`, ready);
 }
 
 async function main() {
@@ -156,6 +138,8 @@ async function main() {
     throw new Error('Usage: tsx scripts/db/season-lifecycle.ts <freeze|create-next>');
   }
 
+  dotenv.config({ path: '.env.local' });
+  dotenv.config();
   const pool = createCliPool();
 
   try {
@@ -173,7 +157,9 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error('Season lifecycle command failed:', error);
-  process.exit(1);
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error('Season lifecycle command failed:', error);
+    process.exitCode = 1;
+  });
+}

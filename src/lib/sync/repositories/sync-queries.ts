@@ -104,13 +104,6 @@ function resolveDrizzle(client?: any): NodePgDatabase<typeof schema> {
   return defaultDb;
 }
 
-export interface ExistingPlayerSeasonRecord {
-  id: number;
-  puntos: number;
-  pointsHome: number;
-  pointsAway: number;
-}
-
 export interface RoundScheduleState {
   lastMatchDate: Date | null;
   firstMatchDate: Date | null;
@@ -135,45 +128,13 @@ export async function getExistingPlayerIdentities(client?: SyncDb): Promise<Set<
   return new Set(rows.map((r: any) => r.id));
 }
 
-/**
- * Returns a dictionary mapping player IDs to their base entity records { id, name }.
- */
-export async function getPlayerDirectoryMap(
-  client?: SyncDb
-): Promise<Record<string, { id: number; name: string | null }>> {
-  const db = resolveDrizzle(client);
-  const rows = await db.select({ id: players.id, name: players.name }).from(players);
-  return Object.fromEntries(rows.map((p: any) => [p.id, p]));
-}
-
-/**
- * Returns a Map of existing player season performance data for a given seasonId.
- */
-export async function getExistingPlayerSeasonMap(
-  seasonId: string,
-  client?: SyncDb
-): Promise<Map<number, ExistingPlayerSeasonRecord>> {
+export async function getSeasonPlayerIds(seasonId: string, client?: SyncDb): Promise<Set<number>> {
   const db = resolveDrizzle(client);
   const rows = await db
-    .select({
-      id: playerSeasons.playerId,
-      puntos: playerSeasons.puntos,
-      pointsHome: playerSeasons.pointsHome,
-      pointsAway: playerSeasons.pointsAway,
-    })
+    .select({ id: playerSeasons.playerId })
     .from(playerSeasons)
     .where(eq(playerSeasons.seasonId, seasonId));
-
-  const map = new Map<number, ExistingPlayerSeasonRecord>();
-  for (const row of rows) {
-    map.set(row.id, {
-      id: row.id,
-      puntos: row.puntos ?? 0,
-      pointsHome: row.pointsHome ?? 0,
-      pointsAway: row.pointsAway ?? 0,
-    });
-  }
-  return map;
+  return new Set(rows.map(({ id }) => id));
 }
 
 /**

@@ -49,7 +49,23 @@ export interface UpsertUserRoundParams {
   round_name: string; // Used in the values array
   points: number;
   participated: boolean; // boolean in schema
-  alineacion: number | null; // Changed to number or null based on actual data
+  alineacion: string | null;
+}
+
+export async function ensureHistoricalMembership(
+  db: DbClient,
+  seasonId: string,
+  manager: { id: string; name: string }
+): Promise<void> {
+  await db.query('INSERT INTO users (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING', [
+    manager.id,
+    manager.name,
+  ]);
+  await db.query(
+    `INSERT INTO user_seasons (season_id, user_id, name, status)
+     VALUES ($1, $2, $3, 'inactive') ON CONFLICT (season_id, user_id) DO NOTHING`,
+    [seasonId, manager.id, manager.name]
+  );
 }
 
 export interface UserMutations {
@@ -130,6 +146,7 @@ export function prepareUserMutations(
         SET status = 'inactive', updated_at = NOW()
         WHERE season_id = $1
           AND NOT (user_id = ANY($2::text[]))
+          AND status IS DISTINCT FROM 'inactive'
       `,
         [seasonId, activeUserIds]
       );
@@ -160,17 +177,8 @@ export function prepareUserMutations(
     updateUserColor: async (colorIndex: number, userId: string) => {
       await db.query(
         `
-        INSERT INTO user_seasons (season_id, user_id, name, color_index, updated_at)
-        VALUES (
-          $1,
-          $2,
-          COALESCE((SELECT name FROM users WHERE id = $2), 'Manager ' || $2),
-          $3,
-          NOW()
-        )
-        ON CONFLICT(season_id, user_id) DO UPDATE SET
-          color_index = excluded.color_index,
-          updated_at = NOW()
+        UPDATE user_seasons SET color_index = $3, updated_at = NOW()
+        WHERE season_id = $1 AND user_id = $2 AND color_index IS DISTINCT FROM $3
       `,
         [seasonId, userId, colorIndex]
       );

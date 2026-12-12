@@ -51,7 +51,9 @@ export async function acquireAdvisoryLock(
       let destroy = false;
       try {
         if (typeof client.query === 'function') {
-          await client.query('SELECT pg_advisory_unlock($1) AS unlocked', [lockKey]);
+          const result = await client.query('SELECT pg_advisory_unlock($1) AS unlocked', [lockKey]);
+          if (result.rows[0]?.unlocked !== true)
+            throw new Error('Advisory lock release was not confirmed.');
         }
       } catch (error) {
         destroy = true;
