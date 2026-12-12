@@ -4,7 +4,8 @@ import type { InsertFinanceParams, InsertPorraParams } from '../../../db/mutatio
 export function prepareBoardPayments(
   kind: 'roundFinished' | 'adminTransfer' | 'loan',
   content: any,
-  date: string
+  date: string,
+  resolveRound: (round: { id: number; name: string }) => number = (round) => round.id
 ): InsertFinanceParams[] {
   if (kind === 'roundFinished') {
     if (!Array.isArray(content.results)) return [];
@@ -14,7 +15,7 @@ export function prepareBoardPayments(
       .filter((result) => result.bonus > 0)
       .map((result) => ({
         user_id: String(typeof result.user === 'object' ? result.user.id : result.user),
-        round_id: content.round?.id ?? null,
+        round_id: content.round?.id ? resolveRound(content.round) : null,
         date,
         type: 'round_bonus',
         amount: result.bonus,

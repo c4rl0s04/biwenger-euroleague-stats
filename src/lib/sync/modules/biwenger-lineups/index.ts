@@ -3,14 +3,16 @@ import {
   getRoundManagerResultCoverage,
   getRoundScheduleState,
 } from '../../repositories/sync-queries';
-import { relevantRounds } from '../../rounds';
+import { groupRounds, sourcePriority } from '../../rounds';
 import { deriveRoundLifecycle } from '../../../competition/public';
 import * as lineups from './service';
 
 export async function run(manager: SyncManager) {
   const seasonId = manager.context.seasonId;
   if (!seasonId) throw new Error('The writable season was not resolved.');
-  const rounds = relevantRounds((await manager.getBiwengerCompetition()).rounds);
+  const groups = groupRounds((await manager.getBiwengerCompetition()).rounds, (r) =>
+    manager.resolveRoundId(r)
+  );
   const finishedRounds = new Set<number>();
   const counts = {
     rounds: 0,
@@ -30,12 +32,14 @@ export async function run(manager: SyncManager) {
     changed: 0,
   };
   const now = new Date();
-  const groups = Map.groupBy(rounds, (round) => manager.resolveRoundId(round));
-  if (manager.forceRound && !groups.has(manager.forceRound))
+
+  if (manager.forceRound && !groups.some((r) => r.dbId === manager.forceRound))
     throw new Error('Requested canonical round is not in the provider calendar.');
-  for (const [dbId, sources] of Array.from(groups)) {
-    const round = sources[0];
-    const sourceIds = Array.from(new Set(sources.map((source) => source.id)));
+  for (const round of groups) {
+    const { dbId, sources } = round;
+    const eligible = sources.filter((s) => sourcePriority(s) >= 0);
+    if (!eligible.length) continue;
+    const sourceIds = eligible.map((s) => s.id);
     const allFinished = sources.every((source) => source.status === 'finished');
     if (manager.forceRound && dbId !== manager.forceRound) continue;
     const row = await getRoundScheduleState(seasonId, dbId, false, manager.context.db);
@@ -78,6 +82,7 @@ export async function run(manager: SyncManager) {
       const result = await lineups.run(manager, {
         ...round,
         sourceIds,
+        priorities: eligible.map(sourcePriority),
         status: isFinal ? 'finished' : 'active',
       });
       counts.rounds++;

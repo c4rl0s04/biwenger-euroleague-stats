@@ -26,14 +26,32 @@ export function compareLineups(
 
 type Prepared = ReturnType<typeof prepareLineups>;
 
-export function reconcileRoundSources(sources: Prepared[]) {
+export function reconcileRoundSources(
+  sources: Prepared[],
+  priorities: number[] = [],
+  final = false
+) {
   const byManager = Map.groupBy(
-    sources.flatMap((source) => source.snapshots),
-    (snapshot) => snapshot.user.id
+    sources.flatMap((source, i) =>
+      source.snapshots.map((snapshot) => ({ snapshot, priority: priorities[i] ?? 0 }))
+    ),
+    ({ snapshot }) => snapshot.user.id
   );
   const conflicts: string[] = [];
   const snapshots: Prepared['snapshots'] = [];
-  for (const [id, candidates] of Array.from(byManager)) {
+  for (const [id, versions] of Array.from(byManager)) {
+    const usable =
+      sources.length === 1
+        ? versions
+        : versions.filter(
+            ({ snapshot, priority }) =>
+              !snapshot.partial &&
+              (priority <= 0 || snapshot.rows.length > 0) &&
+              (!final || snapshot.result !== undefined)
+          );
+    if (!usable.length) continue;
+    const best = Math.max(...usable.map((v) => v.priority));
+    const candidates = usable.filter((v) => v.priority === best).map((v) => v.snapshot);
     const first = candidates[0];
     if (
       candidates.some(

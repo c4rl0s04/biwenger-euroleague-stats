@@ -20,7 +20,14 @@ export interface LineupsDependencies {
 
 export async function syncBiwengerLineups(
   manager: SyncManager,
-  round: { id: number; name: string; status: string; dbId?: number; sourceIds?: number[] },
+  round: {
+    id: number;
+    name: string;
+    status: string;
+    dbId?: number;
+    priorities?: number[];
+    sourceIds?: number[];
+  },
   dependencies: LineupsDependencies = {}
 ) {
   const counts = {
@@ -65,7 +72,7 @@ export async function syncBiwengerLineups(
   }
   const { fetchedManagers, snapshots, conflicts } = await manager.phase(
     'compare',
-    () => reconcileRoundSources(sources),
+    () => reconcileRoundSources(sources, round.priorities, round.status === 'finished'),
     dbRoundId
   );
   for (const id of conflicts)

@@ -165,7 +165,7 @@ it.each([
 it('processes both Jornada 23 IDs in one canonical publication', async () => {
   manager.getBiwengerCompetition.mockResolvedValueOnce({
     rounds: [
-      { ...round, id: 5208, name: 'Jornada 23 (aplazada)' },
+      { ...round, id: 5208, name: 'Jornada 23 (aplazada)', status: 'active' },
       { ...round, id: 5158, name: 'Jornada 23' },
     ],
   });

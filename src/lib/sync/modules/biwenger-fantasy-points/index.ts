@@ -3,7 +3,7 @@ import {
   getFantasyPointLiveRounds,
   hasActiveMatchesInWindow,
 } from '../../repositories/sync-queries';
-import { relevantRounds } from '../../rounds';
+import { groupRounds } from '../../rounds';
 import { syncFantasyPoints } from './service';
 import { readBiwengerRoundGames } from './retrieve';
 import { validateBiwengerRoundSeason } from '../../preflight';
@@ -12,7 +12,7 @@ export async function run(manager: SyncManager) {
   const seasonId = manager.context.seasonId;
   if (!seasonId) throw new Error('The writable season was not resolved.');
   const snapshot = await manager.phase('retrieve', () => manager.getBiwengerCompetition());
-  const rounds = relevantRounds(snapshot.rounds);
+  const rounds = groupRounds(snapshot.rounds, (r) => manager.resolveRoundId(r));
   const liveIds =
     manager.mode === 'live'
       ? new Set(
@@ -21,11 +21,10 @@ export async function run(manager: SyncManager) {
       : null;
   const selected = [];
   for (const round of rounds) {
-    const dbId = manager.resolveRoundId(round);
+    const dbId = round.dbId;
     const eligible = liveIds
       ? liveIds.has(dbId)
-      : round.status === 'active' ||
-        round.status === 'finished' ||
+      : round.sources.some((s) => s.status === 'active' || s.status === 'finished') ||
         (await hasActiveMatchesInWindow(seasonId, dbId, manager.context.db));
     if (eligible) selected.push({ ...round, dbId });
   }

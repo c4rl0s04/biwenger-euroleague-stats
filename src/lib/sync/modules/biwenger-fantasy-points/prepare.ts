@@ -36,3 +36,37 @@ export function prepareFantasyPoints(
     contradictory: Array.from(contradictory),
   };
 }
+
+export function reconcileScores(
+  batches: { priority: number; games: Parameters<typeof prepareFantasyPoints>[0] }[],
+  roundId: number
+) {
+  const scores = new Map<number, FantasyScore>();
+  const contradictory = new Set<number>();
+  let reports = 0,
+    missingScores = 0;
+  for (const [, group] of Array.from(Map.groupBy(batches, (b) => b.priority)).sort(
+    ([a], [b]) => a - b
+  )) {
+    const result = prepareFantasyPoints(
+      group.flatMap((b) => b.games),
+      roundId
+    );
+    reports += result.reports;
+    missingScores += result.missingScores;
+    for (const id of result.contradictory) {
+      scores.delete(id);
+      contradictory.add(id);
+    }
+    for (const score of result.scores) {
+      scores.set(score.playerId, score);
+      contradictory.delete(score.playerId);
+    }
+  }
+  return {
+    scores: Array.from(scores.values()),
+    contradictory: Array.from(contradictory),
+    reports,
+    missingScores,
+  };
+}

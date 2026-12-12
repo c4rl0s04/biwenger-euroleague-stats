@@ -1,7 +1,7 @@
 import { syncBiwengerMatches } from './service';
 import type { SyncManager } from '../../manager';
 import { getRoundScheduleState } from '../../repositories/sync-queries';
-import { relevantRounds } from '../../rounds';
+import { groupRounds } from '../../rounds';
 
 /** Links Biwenger round/team identities to the authoritative official calendar. */
 export async function run(manager: SyncManager) {
@@ -9,7 +9,7 @@ export async function run(manager: SyncManager) {
   const seasonId = manager.context.seasonId;
   if (!seasonId) throw new Error('The writable season was not resolved.');
   const snapshot = await manager.getBiwengerCompetition();
-  const rounds = relevantRounds(snapshot.rounds);
+  const rounds = groupRounds(snapshot.rounds, (r) => manager.resolveRoundId(r));
   let processedRounds = 0;
   let linkedMatches = 0;
   let unresolved = 0;
@@ -17,7 +17,7 @@ export async function run(manager: SyncManager) {
   for (const roundToSync of rounds) {
     // Routine runs skip completed rounds once their last match is no longer recent.
     if (manager.mode === 'routine') {
-      const roundId = manager.resolveRoundId(roundToSync);
+      const roundId = roundToSync.dbId;
 
       // Check local DB for this round's matches
       try {

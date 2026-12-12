@@ -13,3 +13,19 @@ export function validateRoundTeams(games: BiwengerRoundGame[], round: string | n
     }
   }
 }
+
+export function mergeRoundGames(batches: BiwengerRoundGame[][]) {
+  const games = new Map<number, BiwengerRoundGame>();
+  const unidentified: BiwengerRoundGame[] = [];
+  for (const game of batches.flat()) {
+    if (game.id == null) {
+      unidentified.push(game);
+      continue;
+    }
+    const prior = games.get(game.id);
+    if (prior && (prior.home?.id !== game.home?.id || prior.away?.id !== game.away?.id))
+      throw new Error(`Inconsistent teams for Biwenger game ${game.id}.`);
+    if (!prior) games.set(game.id, game);
+  }
+  return [...Array.from(games.values()), ...unidentified];
+}

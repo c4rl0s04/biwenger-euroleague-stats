@@ -22,3 +22,12 @@ export async function retrieveSchedule(
   context.officialSchedule = schedule;
   return schedule;
 }
+
+export async function retrieveRoundGames(
+  sources: { id: number }[],
+  fetchGames: typeof readBiwengerRoundGames
+) {
+  const batches = [];
+  for (const source of sources) batches.push(await fetchGames(source.id));
+  return batches;
+}

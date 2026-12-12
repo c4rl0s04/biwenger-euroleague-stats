@@ -2,12 +2,12 @@ import type { Pool } from 'pg';
 import { readFantasyPoints } from '../../repositories/fantasy-points';
 import { applyFantasyScores } from './apply';
 import { compareFantasyPoints } from './compare';
-import { prepareFantasyPoints } from './prepare';
+import { reconcileScores } from './prepare';
 import { readBiwengerRoundGames } from './retrieve';
 import { type PlayerStatMutations } from '../../../db/mutations/player-stats';
 import type { DbClient } from '../../../db/mutations/matches';
 import type { SyncManager } from '../../manager';
-import type { BiwengerRound } from '../../rounds';
+import { sourcePriority, type RoundSource, type BiwengerRound } from '../../rounds';
 
 export interface FantasyPointsDependencies {
   fetchRoundGames?: typeof readBiwengerRoundGames;
@@ -17,7 +17,7 @@ export interface FantasyPointsDependencies {
 
 export async function syncFantasyPoints(
   manager: SyncManager,
-  round: BiwengerRound & { dbId: number },
+  round: BiwengerRound & { dbId: number; sources?: RoundSource[] },
   dependencies: FantasyPointsDependencies = {}
 ): Promise<{
   reports: number;
@@ -30,14 +30,21 @@ export async function syncFantasyPoints(
   const seasonId = manager.context.seasonId;
   if (!seasonId) throw new Error('The writable season was not resolved.');
   if (!manager.context.db) throw new Error('The sync database was not initialized.');
-  const games = await manager.phase(
-    'retrieve',
-    () => (dependencies.fetchRoundGames || readBiwengerRoundGames)(round.id),
-    round.id
-  );
+  const batches: { priority: number; games: Awaited<ReturnType<typeof readBiwengerRoundGames>> }[] =
+    [];
+  for (const source of round.sources ?? [{ id: round.id, postponed: false }]) {
+    const priority = sourcePriority(source);
+    if (priority < 0) continue;
+    const games = await manager.phase(
+      'retrieve',
+      () => (dependencies.fetchRoundGames || readBiwengerRoundGames)(source.id),
+      source.id
+    );
+    batches.push({ priority, games });
+  }
   const { scores, reports, missingScores, contradictory } = await manager.phase(
     'prepare',
-    () => prepareFantasyPoints(games, round.dbId),
+    () => reconcileScores(batches, round.dbId),
     round.id
   );
   const db = manager.context.db as Pool;
