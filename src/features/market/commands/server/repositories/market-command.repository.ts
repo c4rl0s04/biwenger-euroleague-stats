@@ -27,6 +27,7 @@ export interface MarketCommandRepository {
 export const marketCommandRepository: MarketCommandRepository = {
   async capturePlayerOwnership(playerId, ownerId) {
     const seasonId = await resolveReadSeasonId();
+    await assertWritableSeason(seasonId);
     const [row] = await db
       .select({ version: rowVersion })
       .from(playerSeasons)

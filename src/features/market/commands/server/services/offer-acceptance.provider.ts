@@ -37,7 +37,7 @@ export async function resolveOfferedPlayer(
 ) {
   const response = await readAccount(client, context, 'id,players(id),offers');
   const account = accountOffers.safeParse(response);
-  if (!account.success) {
+  if (!account.success || String(account.data.id) !== context.userId) {
     throw new MarketCommandValidationError(
       'Biwenger no ha podido confirmar los datos de la oferta.'
     );
@@ -73,6 +73,9 @@ export async function hasPlayerLeftSquad(
   context: BiwengerRequestContext,
   playerId: number
 ) {
-  const { players } = squad.parse(await readAccount(client, context, 'players(id)'));
+  const { id: actor, players } = squad
+    .extend({ id })
+    .parse(await readAccount(client, context, 'id,players(id)'));
+  if (String(actor) !== context.userId) return false;
   return !players.some(({ id: ownedId }) => ownedId === playerId);
 }

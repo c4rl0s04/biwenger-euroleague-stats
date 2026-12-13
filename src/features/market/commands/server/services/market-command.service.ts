@@ -298,6 +298,7 @@ export function createMarketCommandService(
       try {
         let playerId: number | undefined;
         let ownership: AcceptOfferResult['ownership'] = 'pending';
+        let persistence: AcceptOfferResult['persistence'] = 'pending';
         await executeUserProviderCommand(userId, 'offer.accept', async (client, context) => {
           playerId = await resolveOfferedPlayer(
             client,
@@ -312,10 +313,33 @@ export function createMarketCommandService(
             context,
           });
 
+          const ack = result.raw;
+          if (
+            !ack ||
+            typeof ack !== 'object' ||
+            'raw' in ack ||
+            ('success' in ack && ack.success !== true) ||
+            !(
+              ('success' in ack && ack.success === true) ||
+              ('status' in ack &&
+                typeof ack.status === 'number' &&
+                ack.status >= 200 &&
+                ack.status < 300)
+            )
+          ) {
+            throw new BiwengerMutationError(
+              'No se pudo confirmar la aceptación. Comprueba Biwenger antes de repetirla.'
+            );
+          }
           try {
             if (await hasPlayerLeftSquad(client, context, playerId)) {
               ownership = 'departed';
-              if (snapshot) await repository.clearConfirmedPlayerOwner(playerId, userId, snapshot);
+              if (
+                snapshot &&
+                (await repository.clearConfirmedPlayerOwner(playerId, userId, snapshot))
+              ) {
+                persistence = 'updated';
+              }
             }
           } catch {
             console.error('[Market Offer Accept] Ownership reconciliation unavailable');
@@ -328,6 +352,8 @@ export function createMarketCommandService(
           offerId: validated.offerId,
           ...(playerId ? { playerId } : {}),
           ownership,
+          persistence,
+          history: 'pending',
           message: 'Oferta aceptada correctamente',
         };
       } catch (error: unknown) {

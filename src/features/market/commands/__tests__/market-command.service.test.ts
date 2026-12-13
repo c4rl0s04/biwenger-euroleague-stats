@@ -208,40 +208,91 @@ describe('Market Command Service', () => {
     const account = { id: 42, players: [{ id: 888 }], offers: [pendingOffer, null] };
     beforeEach(() => {
       query.mockReset().mockResolvedValueOnce({ data: account });
-      command.mockReset().mockResolvedValue({ status: 200 });
+      command.mockReset().mockResolvedValue({ raw: { status: 200 } });
       mockExecuteUserProviderCommand.mockImplementation(async (actor, operation, run) => {
-        expect(actor).toBe('user-1');
+        expect(actor).toBe('42');
         expect(operation).toBe('offer.accept');
         return run({ query, command }, { userId: actor });
       });
     });
 
     it('derives the player from the live offer and clears only confirmed seller ownership', async () => {
-      query.mockResolvedValueOnce({ data: { players: [] } });
-      await expect(service.acceptOffer('user-1', { offerId: 555 })).resolves.toMatchObject({
+      query.mockResolvedValueOnce({ data: { id: 42, players: [] } });
+      await expect(service.acceptOffer('42', { offerId: 555 })).resolves.toMatchObject({
         status: 'completed',
         offerId: 555,
         playerId: 888,
         ownership: 'departed',
+        persistence: 'updated',
+        history: 'pending',
       });
       expect(command).toHaveBeenCalledExactlyOnceWith('/offers/555', {
         method: 'PUT',
         body: { status: 'accepted' },
-        context: { userId: 'user-1' },
+        context: { userId: '42' },
       });
-      expect(query).toHaveBeenLastCalledWith('/user?fields=players(id)', {
+      expect(query).toHaveBeenLastCalledWith('/user?fields=id,players(id)', {
         cache: 'no-store',
-        context: { userId: 'user-1' },
+        context: { userId: '42' },
       });
-      expect(repository.clearConfirmedPlayerOwner).toHaveBeenCalledExactlyOnceWith(888, 'user-1', {
+      expect(repository.clearConfirmedPlayerOwner).toHaveBeenCalledExactlyOnceWith(888, '42', {
         seasonId: '2026-27',
         version: '12',
       });
     });
 
+    it('blocks a different account even if its own offer matches', async () => {
+      query.mockReset().mockResolvedValueOnce({
+        data: { ...account, id: 43, offers: [{ ...pendingOffer, to: { id: 43 } }] },
+      });
+      await expect(service.acceptOffer('42', { offerId: 555 })).rejects.toBeInstanceOf(
+        MarketCommandValidationError
+      );
+      expect(command).not.toHaveBeenCalled();
+    });
+
+    it('stops before sending on a failed season check', async () => {
+      vi.mocked(repository.capturePlayerOwnership).mockRejectedValueOnce(new Error('frozen'));
+      await expect(service.acceptOffer('42', { offerId: 555 })).rejects.toThrow();
+      expect(command).not.toHaveBeenCalled();
+    });
+
+    it.each([{ success: false, status: 200 }, { success: true, raw: 'invalid' }, {}])(
+      'rejects an ambiguous acknowledgment %j',
+      async (raw) => {
+        command.mockResolvedValueOnce({ raw });
+        await expect(service.acceptOffer('42', { offerId: 555 })).rejects.toBeInstanceOf(
+          BiwengerMutationError
+        );
+        expect(command).toHaveBeenCalledOnce();
+        expect(repository.clearConfirmedPlayerOwner).not.toHaveBeenCalled();
+      }
+    );
+
+    it('keeps a changed row even when departure was confirmed', async () => {
+      query.mockResolvedValueOnce({ data: { id: 42, players: [] } });
+      vi.mocked(repository.clearConfirmedPlayerOwner).mockResolvedValueOnce(false);
+      await expect(service.acceptOffer('42', { offerId: 555 })).resolves.toMatchObject({
+        ownership: 'departed',
+        persistence: 'pending',
+        history: 'pending',
+      });
+      expect(command).toHaveBeenCalledOnce();
+    });
+
+    it('does not trust another account after acceptance', async () => {
+      query.mockResolvedValueOnce({ data: { id: 43, players: [] } });
+      await expect(service.acceptOffer('42', { offerId: 555 })).resolves.toMatchObject({
+        ownership: 'pending',
+        persistence: 'pending',
+      });
+      expect(repository.clearConfirmedPlayerOwner).not.toHaveBeenCalled();
+      expect(command).toHaveBeenCalledOnce();
+    });
+
     it('rejects a browser player ID that does not match the current offer', async () => {
       await expect(
-        service.acceptOffer('user-1', { offerId: 555, playerId: 999 })
+        service.acceptOffer('42', { offerId: 555, playerId: 999 })
       ).rejects.toBeInstanceOf(MarketCommandValidationError);
       expect(command).not.toHaveBeenCalled();
       expect(repository.clearConfirmedPlayerOwner).not.toHaveBeenCalled();
@@ -257,7 +308,7 @@ describe('Market Command Service', () => {
       query.mockReset().mockResolvedValueOnce({
         data: { ...account, offers: [{ ...pendingOffer, ...fields }] },
       });
-      await expect(service.acceptOffer('user-1', { offerId: 555 })).rejects.toBeInstanceOf(
+      await expect(service.acceptOffer('42', { offerId: 555 })).rejects.toBeInstanceOf(
         MarketCommandValidationError
       );
       expect(command).not.toHaveBeenCalled();
@@ -269,12 +320,12 @@ describe('Market Command Service', () => {
         if (scenario === 'failed-read') query.mockRejectedValueOnce(new Error('read timeout'));
         else
           query.mockResolvedValueOnce({
-            data: scenario === 'still-owned' ? { players: [{ id: 888 }] } : {},
+            data: scenario === 'still-owned' ? { id: 42, players: [{ id: 888 }] } : {},
           });
         const log = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
           await expect(
-            service.acceptOffer('user-1', { offerId: 555, playerId: 888 })
+            service.acceptOffer('42', { offerId: 555, playerId: 888 })
           ).resolves.toMatchObject({
             status: 'completed',
             ownership: 'pending',

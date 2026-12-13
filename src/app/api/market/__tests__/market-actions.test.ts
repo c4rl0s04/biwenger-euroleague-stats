@@ -52,6 +52,8 @@ describe('market mutation route contracts', () => {
       offerId: 10,
       playerId: 1,
       ownership: 'pending',
+      persistence: 'pending',
+      history: 'pending',
       message: 'Oferta aceptada correctamente',
       ...providerCanary,
     } as any);
@@ -76,6 +78,8 @@ describe('market mutation route contracts', () => {
       offerId: 10,
       playerId: 1,
       ownership: 'pending',
+      persistence: 'pending',
+      history: 'pending',
     });
     expectSafeMutationResponse(acceptResponse, acceptBody);
     expect(marketCommandService.acceptOffer).toHaveBeenCalledWith('42', {

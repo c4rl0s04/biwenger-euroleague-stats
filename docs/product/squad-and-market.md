@@ -22,6 +22,11 @@ profit/loss, holding time, bidding duels, overpayment, liquidity, manager behavi
 availability. Market action endpoints support listing, removing, bulk listing, and accepting or
 rejecting offers.
 
+For one incoming offer, the server verifies the acting manager, roster, recipient and writable season
+before sending acceptance once. The result separates seller departure (`ownership`), a guarded local
+update (`persistence`) and board history (`history`). A pending read keeps the last confirmed state.
+The scheduled sync reconciles outstanding projections. Check Biwenger before repeating an uncertain action.
+
 ## Implementation map
 
 - Pages: [`lineup`](<../../src/app/(app)/lineup>) and [`market`](<../../src/app/(app)/market>).

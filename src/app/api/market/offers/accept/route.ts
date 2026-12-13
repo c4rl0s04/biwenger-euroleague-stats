@@ -9,7 +9,7 @@ export async function POST(request: Request) {
       return errorResponse('No autorizado', 401);
     }
 
-    let body: any;
+    let body: unknown;
     try {
       body = await request.json();
     } catch {
@@ -22,6 +22,8 @@ export async function POST(request: Request) {
       status: result.status,
       offerId: result.offerId,
       ownership: result.ownership,
+      persistence: result.persistence,
+      history: result.history,
       ...(result.playerId ? { playerId: result.playerId } : {}),
     });
   } catch (error) {
