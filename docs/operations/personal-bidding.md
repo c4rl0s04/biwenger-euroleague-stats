@@ -15,7 +15,10 @@ application. The server needs its existing credential keyring configuration. No 
 migration or scheduling service is needed for this manual phase.
 
 The page fetches the account balance, maximum bid, and current market listings live from Biwenger.
-Selecting a player requests the bid count only when it is available without spending credits. A
+Only selecting another manager’s or a free market listing can request its bid count. The server
+checks free access first. Successful counts stay in memory for that listing until the market is
+refreshed or the page is closed. No counts are prefetched. Failed requests can be retried by
+selecting the listing again. A
 manual bid requires an explicit confirmation. The server checks the listing and existing offers
 again immediately before sending it to Biwenger, so a changed listing or an existing own bid blocks
 a duplicate offer.
