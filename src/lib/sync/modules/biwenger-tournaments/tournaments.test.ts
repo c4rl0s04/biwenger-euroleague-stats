@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { run } from './index';
-import { computeTournamentStatus } from './prepare';
+import { compareTournament } from './compare';
+import { prepareTournament, computeTournamentStatus } from './prepare';
 
 describe('Biwenger Tournaments Service', () => {
   describe('computeTournamentStatus', () => {
@@ -187,4 +188,17 @@ describe('Biwenger Tournaments Service', () => {
       expect(result.counts.tournaments).toBe(1);
     });
   });
+});
+
+it('collapses identical scoped fixtures and rejects cross-phase collisions', () => {
+  const round = { type: 'league', fixtures: [{ id: 51 }, { id: '51' }] };
+  const compare = (rounds: unknown[]) =>
+    compareTournament(prepareTournament({ id: 41, name: 'Cup', rounds }, 41, 1, 1), {
+      tournament: null,
+      phases: [],
+      fixtures: [],
+      standings: [],
+    });
+  expect(compare([round]).fixtures).toHaveLength(1);
+  expect(compare([round, { ...round, type: 'final' }]).issue).toContain('Contradictory');
 });

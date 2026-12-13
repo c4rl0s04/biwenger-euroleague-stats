@@ -428,6 +428,48 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
       expect(replay.steps[0].status).toBe('updated');
       expect(await getStats()).toEqual(expected);
 
+      {
+        const { syncData } = await import('../index');
+        const cli = await import('../../db/cli');
+        const createPool = cli.createCliPool;
+        const poolSpy = vi
+          .spyOn(cli, 'createCliPool')
+          .mockImplementation(() => createPool({ env: { DATABASE_URL: local.connectionString } }));
+        const repair = () =>
+          syncData(['--mode=bootstrap', '--season=' + season, '--step=biwenger-tournaments']);
+        const cup = (fixtures: unknown[]) =>
+          lookup.set('/tournaments/41', {
+            data: {
+              id: 41,
+              name: 'Cup',
+              phases: { league: { name: 'League' } },
+              rounds: [{ type: 'league', fixtures }],
+            },
+          });
+        const fixture = (score: number, away: number | null) => ({
+          id: 51,
+          home: { id: managerId, score },
+          away: { score: away },
+        });
+        const snapshot = async () =>
+          Promise.all(
+            ['tournaments', 'tournament_fixtures', 'tournament_standings', 'tournament_phases'].map(
+              async (table) =>
+                (await local.pool.query('SELECT * FROM ' + table + ' WHERE season_id=$1', [season]))
+                  .rows
+            )
+          );
+        const saved = await snapshot();
+        const duplicates = [fixture(1, 0), fixture(2, 0)];
+        const results = [];
+        for (const rows of [duplicates, duplicates, [...duplicates].reverse()]) {
+          cup(rows);
+          await repair();
+          results.push(await snapshot());
+        }
+        expect(results).toEqual([saved, saved, saved]);
+        poolSpy.mockRestore();
+      }
       getSchedule.mockResolvedValue([
         { ...schedule, scheduledAt: new Date('2026-10-02T18:00:00Z'), isPlayed: false },
       ]);
