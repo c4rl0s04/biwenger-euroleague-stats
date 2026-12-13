@@ -35,6 +35,7 @@ export default function LineupClient({ userId }) {
     lineupConfig,
     setLineupConfig,
   } = workspace;
+  const [offerNotice, setOfferNotice] = useState(null);
   const [isTacticsOpen, setIsTacticsOpen] = useState(false);
 
   // ── Swap State ──────────────────────────────────────────────────────────
@@ -79,6 +80,10 @@ export default function LineupClient({ userId }) {
   };
 
   const handleAcceptOffer = (player, offer) => {
+    if (offer.requestedPlayers?.length > 1) {
+      setOfferNotice('Acepta las ofertas de varios jugadores desde Biwenger.');
+      return;
+    }
     setOfferTarget({ player, offer });
     setOfferActionType('accept');
     setIsOfferOpen(true);
@@ -96,6 +101,7 @@ export default function LineupClient({ userId }) {
       setError(null);
 
       const isAccept = offerActionType === 'accept';
+      setOfferNotice(null);
 
       // Real API Logic
       const res = isAccept
@@ -103,7 +109,7 @@ export default function LineupClient({ userId }) {
         : await apiClient.rejectOffer(offer.id);
 
       if (res.success) {
-        if (isAccept) {
+        if (isAccept && res.data?.ownership === 'departed') {
           setSquad((prev) => prev.filter((p) => p.id !== player.id));
         } else {
           setSquad((prev) =>
@@ -114,12 +120,32 @@ export default function LineupClient({ userId }) {
             )
           );
         }
+        if (isAccept) {
+          const state =
+            res.data?.ownership !== 'departed'
+              ? 'Biwenger aún no ha confirmado la salida del jugador.'
+              : res.data.persistence === 'updated'
+                ? 'Salida del jugador confirmada.'
+                : 'Salida confirmada. La actualización local sigue pendiente.';
+          setOfferNotice(
+            'Oferta aceptada. ' +
+              state +
+              (res.data?.history === 'pending'
+                ? ' El historial se actualizará al sincronizar con Biwenger.'
+                : '')
+          );
+        }
       } else {
-        throw new Error(res.message || `Error al ${isAccept ? 'aceptar' : 'rechazar'} la oferta`);
+        throw new Error(
+          res.error || res.message || `Error al ${isAccept ? 'aceptar' : 'rechazar'} la oferta`
+        );
       }
     } catch (err) {
-      console.error(`Error processing offer ${offerActionType}:`, err);
-      setError(err.message || 'Error de conexión');
+      setError(
+        offerActionType === 'accept' && (!err.status || err.status >= 500)
+          ? 'No se pudo confirmar la aceptación. Comprueba Biwenger antes de repetirla.'
+          : err.message || 'Error de conexión'
+      );
     } finally {
       setLoading(false);
       setIsOfferOpen(false);
@@ -274,7 +300,10 @@ export default function LineupClient({ userId }) {
                 dirty={workspace.dirty}
                 currentType={lineupConfig.type}
                 onSave={handleSave}
-                onReset={workspace.refresh}
+                onReset={() => {
+                  setOfferNotice(null);
+                  return workspace.refresh();
+                }}
                 onChangeType={() => setIsTacticsOpen(true)}
               />
             </div>
@@ -303,6 +332,11 @@ export default function LineupClient({ userId }) {
         </Section>
 
         <Section title="Centro de Fichajes" delay={150} background="section-base">
+          {offerNotice && (
+            <p role="status" className="mb-3 text-sm text-content-secondary">
+              {offerNotice}
+            </p>
+          )}
           <LineupOffersSection
             squad={squad}
             onAccept={handleAcceptOffer}

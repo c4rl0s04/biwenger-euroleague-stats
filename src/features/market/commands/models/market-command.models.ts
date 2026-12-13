@@ -37,6 +37,9 @@ export interface AcceptOfferInput {
 
 export interface AcceptOfferResult {
   status: 'completed';
+  ownership: 'departed' | 'pending';
+  persistence: 'updated' | 'pending';
+  history: 'pending';
   offerId: number;
   playerId?: number;
   message?: string;

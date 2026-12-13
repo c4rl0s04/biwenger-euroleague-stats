@@ -104,4 +104,26 @@ test('Desktop Lineup offer table and confirmation preserve financial projections
   );
   await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Aceptar Oferta', exact: true })).toHaveCount(0);
+
+  let sent = 0;
+  await page.route('**/api/market/offers/accept', (route) => {
+    sent++;
+    return route.fulfill({
+      json: {
+        success: true,
+        data: {
+          status: 'completed',
+          ownership: 'pending',
+          persistence: 'pending',
+          history: 'pending',
+        },
+      },
+    });
+  });
+  await row.getByTitle('Aceptar Oferta').click();
+  await page.getByRole('button', { name: 'Confirmar Venta' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'El historial se actualizará' })
+  ).toContainText('aún no ha confirmado');
+  expect(sent).toBe(1);
 });
