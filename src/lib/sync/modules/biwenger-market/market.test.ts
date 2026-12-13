@@ -71,6 +71,25 @@ describe('Biwenger Market Service', () => {
       ]);
     });
 
+    it.each([
+      { price: 200, user: { id: 1 } },
+      { price: 100, user: { id: 2 } },
+    ])('keeps the saved day on conflicting sales %o', async (other) => {
+      query.mockClear();
+      const sales = [
+        { player: 101, price: 100, user: { id: 1 } },
+        { player: 101, ...other },
+      ];
+      for (const rows of [sales, [...sales].reverse()]) {
+        expect(
+          await syncBiwengerMarket(manager, {
+            fetchMarketListings: async () => ({ data: { sales: rows } }),
+          })
+        ).toMatchObject({ status: 'conflict' });
+      }
+      expect(query).not.toHaveBeenCalled();
+    });
+
     it('upserts active market listings and deletes stale ones', async () => {
       query.mockReset().mockResolvedValue({ rows: [], rowCount: 0 });
 
@@ -79,7 +98,7 @@ describe('Biwenger Market Service', () => {
           sales: [
             { player: { id: 101 }, price: 2000000, user: { id: 'user-1' } },
             { player: 102, price: 1500000, user: null },
-            { player: 101, value: 500000, user: { id: 'user-2' } },
+            { player: 101, value: 2000000, user: { id: 'user-1' } },
           ],
         },
       });
