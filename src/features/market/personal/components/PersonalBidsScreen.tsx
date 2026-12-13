@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createSelectedBidCounter } from './selected-bid-count';
 import EventTime from '@/components/ui/EventTime';
 import { ArrowDownUp, Clock3, RefreshCw, Search } from 'lucide-react';
 import { Button, PageCanvas, PageHeader, PageSection } from '@/components/ui/foundation';
@@ -24,6 +25,7 @@ export function PersonalBidsScreen({ initialData }: { initialData: PersonalBidWo
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<'deadline' | 'price'>('deadline');
+  const [readCount] = useState(createSelectedBidCounter);
   const [count, setCount] = useState<number | null>(null);
   const [countMessage, setCountMessage] = useState('');
   const [loadingCount, setLoadingCount] = useState(false);
@@ -60,19 +62,14 @@ export function PersonalBidsScreen({ initialData }: { initialData: PersonalBidWo
   }, [filtered]);
 
   useEffect(() => {
-    if (!selectedId) return;
-    const controller = new AbortController();
     setCount(null);
     setCountMessage('');
-    setLoadingCount(true);
-    fetch(`/api/personal/bids/count?playerId=${selectedId}`, {
-      cache: 'no-store',
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.message ?? 'No se pudo consultar el contador.');
-        setCount(result.totalBids);
+    setLoadingCount(Boolean(selected && !selected.isOwnListing));
+    if (!selected || selected.isOwnListing) return;
+    const controller = new AbortController();
+    readCount(selected, controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) setCount(value);
       })
       .catch((reason) => {
         if (!controller.signal.aborted)
@@ -84,7 +81,7 @@ export function PersonalBidsScreen({ initialData }: { initialData: PersonalBidWo
         if (!controller.signal.aborted) setLoadingCount(false);
       });
     return () => controller.abort();
-  }, [selectedId, data.market.observedAt]);
+  }, [selected, readCount]);
 
   useEffect(() => {
     busyRef.current = busy;
@@ -363,7 +360,7 @@ export function PersonalBidsScreen({ initialData }: { initialData: PersonalBidWo
                 {(selected.isOwnListing || selected.ownWaitingOffers.length) && (
                   <p className="rounded-xl bg-[hsl(var(--surface-section-alternate))] p-3 text-sm">
                     {selected.isOwnListing
-                      ? 'Este jugador es tuyo.'
+                      ? 'Biwenger no muestra el contador de pujas de tus propios anuncios.'
                       : 'Tu puja actual prevalece. No se enviará otra.'}
                   </p>
                 )}
