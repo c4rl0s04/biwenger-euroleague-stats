@@ -411,6 +411,50 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
       expect(retainedScores.steps[0]).toMatchObject({ status: 'pending', counts: { changed: 0 } });
       expect(await getStats()).toEqual(expected);
       lookup.set(scoresKey, savedGames);
+      {
+        const { syncData } = await import('../index');
+        const cli = await import('../../db/cli');
+        const createPool = cli.createCliPool;
+        const poolSpy = vi
+          .spyOn(cli, 'createCliPool')
+          .mockImplementation(() => createPool({ env: { DATABASE_URL: local.connectionString } }));
+        const repair = () =>
+          syncData(['--mode=bootstrap', '--season=' + season, '--step=biwenger-tournaments']);
+        const cup = (fixtures: unknown[]) =>
+          lookup.set('/tournaments/41', {
+            data: {
+              id: 41,
+              name: 'Cup',
+              phases: { league: { name: 'League' } },
+              rounds: [{ type: 'league', fixtures }],
+            },
+          });
+        const fixture = (score: number, away: number | null) => ({
+          id: 51,
+          home: { id: managerId, score },
+          away: { score: away },
+        });
+        const scores = async () =>
+          (
+            await local.pool.query(
+              'SELECT t.status, f.home_score, f.away_score FROM tournaments t JOIN tournament_fixtures f ON t.season_id=f.season_id AND t.id=f.tournament_id WHERE t.season_id=$1 AND t.id=41',
+              [season]
+            )
+          ).rows;
+        cup([{ ...fixture(5, null), status: 'active' }]);
+        await repair();
+        expect(await scores()).toMatchObject([{ status: 'active' }]);
+        cup([{ ...fixture(7, 0), status: 'finished' }]);
+        await repair();
+        expect(await scores()).toMatchObject([
+          { status: 'finished', home_score: 7, away_score: 0 },
+        ]);
+        cup([fixture(5, null)]);
+        await repair();
+        await repair();
+        expect(await scores()).toMatchObject([{ home_score: 7, away_score: 0 }]);
+        poolSpy.mockRestore();
+      }
       const isolated = await runSync(
         { mode: 'bootstrap', season, step: 'initial-squads' },
         runtime

@@ -5,32 +5,26 @@ import type {
 } from '../../../db/mutations/tournaments';
 
 export function computeTournamentStatus(data: any): 'active' | 'finished' {
-  if (data.winner) return 'finished';
   if (data.status === 'finished') return 'finished';
+  if (data.status != null) return 'active';
+  if (data.winner) return 'finished';
+  if (!Array.isArray(data.rounds)) return 'active';
 
-  if (data.rounds && Array.isArray(data.rounds)) {
-    let allFinished = true;
-    let hasMatches = false;
-
-    for (const round of data.rounds) {
-      if (round.fixtures) {
-        for (const f of round.fixtures) {
-          hasMatches = true;
-          if (f.status !== 'finished' && !f.home?.score && !f.away?.score) {
-            allFinished = false;
-            break;
-          }
-        }
-      }
-      if (!allFinished) break;
-    }
-
-    if (hasMatches && allFinished) {
-      return 'finished';
+  let hasFixtures = false;
+  for (const round of data.rounds) {
+    if (!Array.isArray(round.fixtures)) return 'active';
+    for (const fixture of round.fixtures) {
+      hasFixtures = true;
+      if (fixture.status === 'finished') continue;
+      if (
+        fixture.status != null ||
+        !Number.isFinite(fixture.home?.score) ||
+        !Number.isFinite(fixture.away?.score)
+      )
+        return 'active';
     }
   }
-
-  return (data.status || 'active') as 'active' | 'finished';
+  return hasFixtures ? 'finished' : 'active';
 }
 
 export function prepareTournament(data: any, id: number, leagueId: number, timestamp: number) {
