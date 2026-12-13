@@ -23,3 +23,8 @@ Existing board transfers bypass insertion, so bids supplied later may remain mis
 
 - **WHEN** a write fails within a transfer reconciliation
 - **THEN** all changes for that transfer roll back
+
+#### Scenario: Bidder amount changes
+
+- **WHEN** the same identified bidder has conflicting amounts on an existing transfer
+- **THEN** the module reports a conflict without adding or replacing bids for that transfer

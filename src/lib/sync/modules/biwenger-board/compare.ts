@@ -1,3 +1,4 @@
+import type { InsertBidParams } from '../../../db/mutations/market';
 import { normalizeRoundName } from '../../rounds';
 import type { InsertFinanceParams, InsertPorraParams } from '../../../db/mutations/market';
 
@@ -48,4 +49,36 @@ export function latestPredictions(events: PredictionEvent[]) {
     else rows.push(first);
   }
   return { rows, ambiguous };
+}
+
+type Bid = Omit<InsertBidParams, 'transfer_id'>;
+
+export function missingBids(
+  incoming: Bid[],
+  saved: { bidder_id: string | null; amount: number | null }[]
+) {
+  const amounts = new Map<string, number>();
+  const additions: Bid[] = [];
+  for (const bid of saved) {
+    if (!bid.bidder_id || bid.amount == null || amounts.has(bid.bidder_id)) return null;
+    amounts.set(bid.bidder_id, bid.amount);
+  }
+  for (const bid of incoming) {
+    const id = bid.bidder_id;
+    if (
+      !id?.trim() ||
+      id === '[object Object]' ||
+      !Number.isSafeInteger(bid.amount) ||
+      bid.amount <= 0 ||
+      bid.amount > 2147483647
+    )
+      return null;
+    if (amounts.has(id)) {
+      if (amounts.get(id) !== bid.amount) return null;
+      continue;
+    }
+    amounts.set(id, bid.amount);
+    additions.push(bid);
+  }
+  return additions;
 }
