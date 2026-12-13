@@ -36,6 +36,47 @@ describe('SyncManager', () => {
     });
   });
 
+  it.each(['blocked', 'conflict'] as const)(
+    'reports an isolated %s without success',
+    async (status) => {
+      const { SyncManager } = await import('../manager');
+      const lines: string[] = [];
+      const write = (line: string) => lines.push(line);
+      const manager = new SyncManager({
+        step: 'repair',
+        useAdvisoryLock: false,
+        writer: { log: write, error: write },
+      });
+      manager.addStep(
+        definition('repair', async () => {
+          manager.countProposed('rows', 1);
+          return { status, reason: 'Changed baseline' };
+        })
+      );
+      expect(await manager.run()).toMatchObject({
+        status: 'incomplete',
+        steps: [{ status, committed: {}, proposed: { rows: 1 } }],
+      });
+      expect(lines.join(' ')).toContain('Sync incomplete: repair');
+      expect(lines.join(' ')).not.toContain('✓ Completed');
+    }
+  );
+  it('reports an absent persisted prerequisite', async () => {
+    const { SyncManager } = await import('../manager');
+    mockDb.query.mockResolvedValueOnce({ rows: [{ ready: false }] });
+    const manager = new SyncManager({ step: 'repair', useAdvisoryLock: false });
+    const run = vi.fn();
+    manager.addStep({
+      ...definition('repair', run),
+      persistedRequirements: { catalogue: 'fantasy_players' },
+    });
+    expect(await manager.run()).toMatchObject({
+      status: 'incomplete',
+      steps: [{ status: 'blocked' }],
+    });
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('runs independent steps and skips failed dependencies transitively', async () => {
     const { SyncManager } = await import('../manager');
     const terminalLines: string[] = [];

@@ -92,6 +92,7 @@ export async function syncData(args = process.argv.slice(2)): Promise<number> {
   try {
     const result = await runSync(options, { db, euroleague: createEuroleagueClient() });
     if (result.status === 'lock_unavailable') return options.previewPlayerMappings ? 1 : 75;
+    if (result.status === 'incomplete') return 2;
     return result.status === 'failed' ? 1 : 0;
   } finally {
     await db.end();
