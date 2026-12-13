@@ -475,9 +475,9 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
       const { syncData } = await import('../index');
       const cli = await import('../../db/cli');
       const createPool = cli.createCliPool;
-      vi.spyOn(cli, 'createCliPool').mockImplementation(() =>
-        createPool({ env: { DATABASE_URL: local.connectionString } })
-      );
+      const poolSpy = vi
+        .spyOn(cli, 'createCliPool')
+        .mockImplementation(() => createPool({ env: { DATABASE_URL: local.connectionString } }));
       const repair = () =>
         syncData(['--mode=bootstrap', '--season=' + season, '--step=initial-squads']);
 
@@ -497,6 +497,7 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         expect(rows, table).toEqual([{ round_id: round.id }]);
       }
       expect(await repair()).toBe(2);
+      poolSpy.mockRestore();
       const staleCoverage = await runSync(
         { mode: 'bootstrap', season, step: 'initial-squads' },
         runtime
