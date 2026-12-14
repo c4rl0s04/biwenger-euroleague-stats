@@ -2,7 +2,7 @@
 
 ## Context
 
-The last listing for a player wins even when reversing input changes the seller or price. See the [sync audit](../../../docs/audits/2026-12-sync-reliability.md).
+The last listing for a player wins even when reversing input changes the seller or price. See the [sync audit](../../../../docs/audits/2026-12-sync-reliability.md).
 
 ## Goals / Non-Goals
 
