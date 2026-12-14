@@ -1,3 +1,4 @@
+import { missingBids } from './compare';
 import { describe, expect, it, vi } from 'vitest';
 import { syncBiwengerBoard } from './index';
 
@@ -302,4 +303,15 @@ describe('Biwenger Board Service', () => {
       })
     ).rejects.toThrow('database write failed');
   });
+});
+
+it('adds only distinct late bidders and rejects ambiguous amounts', () => {
+  const bid = { bidder_id: '1', bidder_name: 'A', amount: 3 };
+  const other = { ...bid, bidder_id: '2' };
+  expect(missingBids([bid, other, other], [bid])).toEqual([other]);
+  expect(missingBids([bid], [bid, other])).toEqual([]);
+  expect(missingBids([{ ...bid, amount: 4 }], [bid])).toBeNull();
+  expect(missingBids([bid, { ...bid, amount: 4 }], [])).toBeNull();
+  expect(missingBids([{ ...bid, bidder_id: null }], [])).toBeNull();
+  expect(missingBids([{ ...bid, amount: 0 }], [])).toBeNull();
 });

@@ -1,3 +1,4 @@
+import type { TransferDecision } from '../../../api/biwenger-board-transfer';
 import type { Pool } from 'pg';
 import { getBiwengerRunLeague } from '../../../api/biwenger-league-context';
 import { CONFIG } from '../../../config';
@@ -6,11 +7,18 @@ import {
   readBoardPayments,
   readBoardPredictions,
   readBoardTransfer,
+  readTransferBids,
 } from '../../repositories/board-events';
 import { getSeasonActiveUserNames, getSeasonStartDate } from '../../repositories/sync-queries';
-import { applyBoardPayments, applyBoardPredictions, saveBoardTransfer } from './apply';
+import {
+  appendBoardBids,
+  applyBoardPayments,
+  applyBoardPredictions,
+  saveBoardTransfer,
+} from './apply';
 import {
   comparePayments,
+  missingBids,
   comparePredictions,
   latestPredictions,
   type PredictionEvent,
@@ -27,9 +35,11 @@ export { defaultBoardDependencies, type BoardDependencies } from './retrieve';
 
 export interface BiwengerBoardSyncResult {
   summary: string;
+  reason?: string;
   status: 'updated' | 'pending' | 'no_work' | 'unchanged' | 'conflict';
   counts: {
     transfers: number;
+    lateBids: number;
     pools: number;
     finances: number;
     conflicts: number;
@@ -69,6 +79,9 @@ export async function syncBiwengerBoard(
   const limit = 50;
   let moreTransfers = true;
   let totalTransfers = 0;
+  const existingTransfers = new Map<number, Extract<TransferDecision, { kind: 'transfer' }>>();
+  let lateBids = 0;
+  let bidConflicts = 0;
   let totalPorras = 0;
   let totalFinances = 0;
   let eligible = 0;
@@ -186,7 +199,13 @@ export async function syncBiwengerBoard(
             timestamp
           );
           if (!stored) manager.countProposed('transfers', 1);
-          if (stored) continue;
+          if (stored) {
+            if (!entry.bids.length) continue;
+            const pending = existingTransfers.get(stored);
+            if (pending) pending.bids.push(...entry.bids);
+            else existingTransfers.set(stored, entry);
+            continue;
+          }
           if (
             await manager.phase('apply', () => saveBoardTransfer(entry, db, seasonId), timestamp)
           ) {
@@ -205,6 +224,38 @@ export async function syncBiwengerBoard(
     } else {
       offset += limit;
     }
+  }
+
+  // The same transfer can span board pages. Validate all its bids before the first write.
+  for (const [stored, entry] of Array.from(existingTransfers)) {
+    const timestamp = entry.transfer.timestamp;
+    const { saved, additions } = await manager.phase(
+      'compare',
+      async () => {
+        const saved = await readTransferBids(pool, seasonId, stored);
+        return { saved, additions: missingBids(entry.bids, saved) };
+      },
+      timestamp
+    );
+    if (!additions) {
+      conflicts++;
+      bidConflicts++;
+      continue;
+    }
+    if (!additions.length) continue;
+    manager.countProposed('lateBids', additions.length);
+    const applied = await manager.phase(
+      'apply',
+      () => appendBoardBids(pool, seasonId, entry.transfer, stored, saved, additions),
+      timestamp
+    );
+    if (!applied) {
+      conflicts++;
+      bidConflicts++;
+      continue;
+    }
+    lateBids += additions.length;
+    manager.countCommitted('lateBids', additions.length, stored);
   }
 
   const { rows, ambiguous } = await manager.phase('compare', () => latestPredictions(predictions));
@@ -255,13 +306,20 @@ export async function syncBiwengerBoard(
       ? 'conflict'
       : ambiguous || skippedInvalidActorTransfers || transfersWithMissingPlayer
         ? 'pending'
-        : totalTransfers || totalPorras || totalFinances
+        : lateBids || totalTransfers || totalPorras || totalFinances
           ? 'updated'
           : eligible
             ? 'unchanged'
             : 'no_work',
+    reason: bidConflicts ? 'Ambiguous or changed transfer bids' : undefined,
     summary: 'Biwenger board history synchronized in a single pagination pass.',
-    counts: { transfers: totalTransfers, pools: totalPorras, finances: totalFinances, conflicts },
+    counts: {
+      lateBids,
+      transfers: totalTransfers,
+      pools: totalPorras,
+      finances: totalFinances,
+      conflicts,
+    },
   };
 }
 

@@ -1,2 +1,6 @@
 export { saveBoardTransfer } from '../../../db/mutations/board-transfer';
-export { applyBoardPayments, applyBoardPredictions } from '../../../db/mutations/board-events';
+export {
+  appendBoardBids,
+  applyBoardPayments,
+  applyBoardPredictions,
+} from '../../../db/mutations/board-events';

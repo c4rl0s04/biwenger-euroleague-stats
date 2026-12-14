@@ -648,6 +648,109 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
           )
         ).rows
       ).toEqual(savedInitial.rows);
+
+      {
+        const { syncData } = await import('../index');
+        const cli = await import('../../db/cli');
+        const createPool = cli.createCliPool;
+        const poolSpy = vi
+          .spyOn(cli, 'createCliPool')
+          .mockImplementation(() => createPool({ env: { DATABASE_URL: local.connectionString } }));
+        const repair = () =>
+          syncData(['--mode=bootstrap', '--season=' + season, '--step=biwenger-board']);
+        const boardKey = endpoints.LEAGUE_BOARD(providerLeague, 0, 50);
+        const lateBids = [{ user: { id: managerId, name: 'Manager' }, amount: 2500000 }];
+        const boardWith = (bids: unknown[]) =>
+          lookup.set(boardKey, {
+            data: [
+              {
+                type: 'transfer',
+                date: game.date,
+                content: [{ player: powell, amount: 3000000, to: { name: 'Manager' }, bids }],
+              },
+            ],
+          });
+        const savedBids = async () =>
+          (
+            await local.pool.query(
+              'SELECT bidder_id,amount FROM transfer_bids WHERE season_id=$1',
+              [season]
+            )
+          ).rows;
+        expect(await savedBids()).toEqual([]);
+        for (const amounts of [
+          [10, 20],
+          [20, 10],
+        ]) {
+          const events = amounts.map((amount) => ({
+            type: 'transfer',
+            date: game.date,
+            content: [
+              {
+                player: powell,
+                amount: 3000000,
+                to: { name: 'Manager' },
+                bids: [{ user: { id: managerId }, amount }],
+              },
+            ],
+          }));
+          lookup.set(boardKey, { data: Array(50).fill(events[0]) });
+          lookup.set(endpoints.LEAGUE_BOARD(providerLeague, 50, 50), { data: [events[1]] });
+          const disputed = await runSync(
+            { mode: 'bootstrap', season, step: 'biwenger-board' },
+            runtime
+          );
+          expect(disputed.steps[0]).toMatchObject({
+            status: 'conflict',
+            counts: { lateBids: 0, conflicts: 1 },
+          });
+          expect(await savedBids()).toEqual([]);
+        }
+        boardWith([{ user: { id: [managerId] }, amount: 20 }]);
+        await repair();
+        expect(await savedBids()).toEqual([]);
+        boardWith([...lateBids, { user: { id: 'unknown-user' }, amount: 1 }]);
+        expect(await repair()).toBe(1);
+        expect(await savedBids()).toEqual([]);
+        boardWith(lateBids);
+        const recovered = await runSync(
+          { mode: 'bootstrap', season, step: 'biwenger-board' },
+          runtime
+        );
+        expect(recovered.steps[0]).toMatchObject({
+          committed: { lateBids: 1 },
+          counts: { transfers: 0, lateBids: 1 },
+        });
+        expect(await repair()).toBe(0);
+        const repeated = await runSync(
+          { mode: 'bootstrap', season, step: 'biwenger-board' },
+          runtime
+        );
+        expect(repeated.steps[0]).toMatchObject({
+          committed: {},
+          counts: { transfers: 0, lateBids: 0 },
+        });
+        expect(await savedBids()).toEqual([{ bidder_id: managerId, amount: 2500000 }]);
+        boardWith([{ user: { id: managerId }, amount: 99 }]);
+        const conflict = await runSync(
+          { mode: 'bootstrap', season, step: 'biwenger-board' },
+          runtime
+        );
+        expect(conflict.steps[0]).toMatchObject({ status: 'conflict', counts: { lateBids: 0 } });
+        expect(await savedBids()).toEqual([{ bidder_id: managerId, amount: 2500000 }]);
+        boardWith([]);
+        await repair();
+        expect(await savedBids()).toHaveLength(1);
+        expect(
+          (
+            await local.pool.query('SELECT id FROM fichajes WHERE season_id=$1 AND player_id=$2', [
+              season,
+              powell,
+            ])
+          ).rows
+        ).toHaveLength(1);
+        poolSpy.mockRestore();
+      }
     }, 30000);
   }
 );

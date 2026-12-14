@@ -15,7 +15,15 @@ export async function readBoardTransfer(
        AND vendedor = $4 AND comprador = $5 AND precio = $6`,
     [season, row.timestamp, row.player_id, row.vendedor, row.comprador, row.precio]
   );
-  return rows.length > 0;
+  return rows[0]?.id;
+}
+
+export async function readTransferBids(db: Pick<Pool, 'query'>, season: string, id: number) {
+  const { rows } = await db.query<{ bidder_id: string | null; amount: number | null }>(
+    'SELECT bidder_id, amount FROM transfer_bids WHERE season_id=$1 AND transfer_id=$2 ORDER BY id',
+    [season, id]
+  );
+  return rows;
 }
 
 export async function readBoardPayments(db: Pick<Pool, 'query'>, season: string, date: string) {

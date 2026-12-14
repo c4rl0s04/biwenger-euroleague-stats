@@ -48,9 +48,15 @@ export function interpretBoardTransfer(
       try {
         const user = bid.user;
         const objectUser = user && typeof user === 'object' ? user : null;
-        const bidderId = objectUser?.id || user;
+        const rawId = objectUser ? objectUser.id : user;
+        const bidderId =
+          typeof rawId === 'string' && rawId.trim() && rawId === rawId.trim()
+            ? rawId
+            : typeof rawId === 'number' && Number.isSafeInteger(rawId) && rawId > 0
+              ? String(rawId)
+              : null;
         bids.push({
-          bidder_id: bidderId ? bidderId.toString() : null,
+          bidder_id: bidderId,
           bidder_name: objectUser?.name || 'Unknown',
           amount: bid.amount || 0,
         });
