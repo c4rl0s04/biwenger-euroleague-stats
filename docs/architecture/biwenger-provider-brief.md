@@ -10,7 +10,7 @@ status: active
 
 # Biwenger integration brief
 
-**Stage 3 · L · Proposed.** Track delivery in [issue 207](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/207). Review [ADR-0009](../decisions/0009-biwenger-provider-reconciliation.md) before proposing individual behavior changes. This brief authorizes no runtime changes.
+**Stage 3 · L · Accepted.** Track delivery in [issue 207](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/207). Follow [ADR-0009](../decisions/0009-biwenger-provider-reconciliation.md) for the agreed authority, freshness and isolation rules. This brief authorizes no runtime changes.
 
 ## Who needs this
 
@@ -50,4 +50,14 @@ Defer a published package, a new credential system, database migrations, durable
 3. **Seller experience.** Verify separately a delayed departure, a lost local write race and delayed history. Confirm the UI communicates what remains pending without offering an automatic resend. Verify private reads cannot cross accounts.
 4. **Rollout.** Keep the existing transport during migration. Record conflicts, confirmed writes and pending outcomes without secrets or provider bodies. Roll back the affected consumer independently. Never replay a mutation during rollback.
 
-After acceptance, follow the [roadmap](../consolidation-roadmap.md) in order. Propose shared provider contracts first, then ownership ordering and seller recovery, then one operation at a time. Each M proposal needs its own approval and regression evidence.
+## Delivery order
+
+The [roadmap](../consolidation-roadmap.md) starts with these three independently reviewed M proposals under issue 207. Each requires explicit implementation approval.
+
+| OpenSpec change                          | Outcome                                                                              | Prerequisite                                               |
+| ---------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| `centralize-biwenger-resource-contracts` | Validated private and scheduled reads, scoped identity and explicit command evidence | Existing server-only provider boundary                     |
+| `guard-squad-sync-ownership`             | Reject stale publication and stale coverage, including unchanged snapshots           | Can be tested independently with the existing squad reader |
+| `recover-seller-offer-outcomes`          | Recover by reading without repeating a sale or inventing history                     | Both preceding contracts verified before pilot rollout     |
+
+Keep the last confirmed state if a later provider response conflicts without evidence of freshness. If that cannot be enforced across restarts without new storage, seek separate approval before rollout. The pilot excludes the immediate-sale shortcut, which currently clears ownership without a separate departure read. Track that migration with the remaining market actions.
