@@ -79,7 +79,12 @@ export class BiwengerProviderClient {
     try {
       const res = await this.executeFetch(
         '/account',
-        { method: 'GET', skipVersionCheck: true, delayMs: 0 },
+        {
+          method: 'GET',
+          skipVersionCheck: true,
+          delayMs: 0,
+          ...(context?.deadlineAt !== undefined ? { cache: 'no-store' as const } : {}),
+        },
         context
       );
 
@@ -122,6 +127,7 @@ export class BiwengerProviderClient {
     endpoint: string,
     options: {
       method: string;
+      requireJson?: boolean;
       body?: unknown;
       skipVersionCheck?: boolean;
       delayMs?: number;
@@ -191,11 +197,20 @@ export class BiwengerProviderClient {
       console.log(`Fetching: ${url} (Wait: 0ms)`);
     }
 
+    const remaining =
+      context?.deadlineAt === undefined ? undefined : context.deadlineAt - Date.now();
+    if (remaining !== undefined && remaining <= 0) {
+      throw new BiwengerNetworkError('Request deadline exceeded before dispatch', endpoint);
+    }
+    const timeout =
+      options.method === 'GET'
+        ? Math.min(this.readTimeoutMs, remaining ?? this.readTimeoutMs)
+        : remaining;
     const fetchOptions: RequestInit = {
       headers,
       method: options.method,
       cache: options.cache,
-      ...(options.method === 'GET' ? { signal: AbortSignal.timeout(this.readTimeoutMs) } : {}),
+      ...(timeout !== undefined ? { signal: AbortSignal.timeout(timeout) } : {}),
     };
 
     if (options.body) {
@@ -245,8 +260,10 @@ export class BiwengerProviderClient {
 
     const text = responseText;
     try {
+      if (options.requireJson && !text) return undefined;
       return text ? JSON.parse(text) : { success: true, status: response.status };
     } catch {
+      if (options.requireJson) return undefined;
       return { success: true, status: response.status, raw: text };
     }
   }
@@ -316,6 +333,7 @@ export class BiwengerProviderClient {
             {
               method,
               body: options.body,
+              requireJson: options.requireJson,
               skipVersionCheck: options.skipVersionCheck,
               delayMs: options.delayMs,
               headers: options.headers,

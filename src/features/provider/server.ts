@@ -40,3 +40,12 @@ export type {
   ProviderCommandResult,
   ProviderRetryPolicy,
 } from './server/types';
+
+export {
+  acceptSellerOffer,
+  readSellerOffer,
+  readSellerSquad,
+  parseScheduledSquad,
+  squadEndpoint,
+  type SellerContext,
+} from './server/seller-resources';

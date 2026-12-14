@@ -11,14 +11,21 @@ const accountMemberships = z.object({
 
 export async function verifyBiwengerManager(
   client: BiwengerProviderClient,
-  { token, leagueId, userId }: { token: string; leagueId: string; userId: string }
+  context: { token: string; leagueId: string; userId: string; deadlineAt?: number }
 ): Promise<boolean> {
   const response: unknown = await client.query(
     '/account',
     { skipVersionCheck: true, cache: 'no-store', delayMs: 0, retries: 0 },
-    { token, leagueId, userId }
+    context
   );
+  if (
+    response &&
+    typeof response === 'object' &&
+    (('success' in response && response.success !== true) ||
+      ('error' in response && response.error))
+  )
+    return false;
   const account = accountMemberships.parse(response);
-  const matches = account.data.leagues.filter((league) => String(league.id) === leagueId);
-  return matches.length === 1 && String(matches[0].user.id) === userId;
+  const matches = account.data.leagues.filter((league) => String(league.id) === context.leagueId);
+  return matches.length === 1 && String(matches[0].user.id) === context.userId;
 }

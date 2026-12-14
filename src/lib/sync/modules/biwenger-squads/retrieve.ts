@@ -1,5 +1,5 @@
 import { biwengerFetch } from '../../../api/biwenger-client';
-import { CONFIG } from '../../../config';
+import { squadEndpoint } from '@/features/provider/server';
 
 export interface BiwengerSquadsDependencies {
   fetch: (endpoint: string) => Promise<unknown>;
@@ -16,7 +16,7 @@ export async function retrieveSquads(
     try {
       squads.push({
         userId: id,
-        payload: await dependencies.fetch(CONFIG.ENDPOINTS.BIWENGER.USER_PLAYERS(id)),
+        payload: await dependencies.fetch(squadEndpoint(id)),
       });
     } catch (cause) {
       throw new Error(`Failed to synchronize squad for user ${id}.`, { cause });

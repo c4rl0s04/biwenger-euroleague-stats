@@ -2,6 +2,8 @@ import 'server-only';
 
 import {
   executeUserProviderCommand,
+  acceptSellerOffer,
+  verifyBiwengerManager,
   BiwengerMutationError,
   BiwengerRateLimitError,
   BiwengerAuthError,
@@ -299,44 +301,51 @@ export function createMarketCommandService(
         let playerId: number | undefined;
         let ownership: AcceptOfferResult['ownership'] = 'pending';
         let persistence: AcceptOfferResult['persistence'] = 'pending';
-        await executeUserProviderCommand(userId, 'offer.accept', async (client, context) => {
+        // Share one 20s provider budget and reserve 5s for the departure read.
+        const deadlineAt = Date.now() + 20_000;
+        const scope = await repository.resolveSellerScope();
+        await executeUserProviderCommand(userId, 'offer.accept', async (client, credentials) => {
+          if (
+            !credentials.token?.trim() ||
+            credentials.userId !== userId ||
+            !scope.leagueId.trim() ||
+            (credentials.leagueId !== undefined && credentials.leagueId !== scope.leagueId)
+          ) {
+            throw new MarketCommandValidationError('No se pudo verificar la cuenta de Biwenger.');
+          }
+          const context = {
+            token: credentials.token,
+            userId,
+            leagueId: scope.leagueId,
+            deadlineAt: deadlineAt - 5000,
+          };
+          if (!(await verifyBiwengerManager(client, context))) {
+            throw new MarketCommandValidationError('No se pudo verificar la liga de Biwenger.');
+          }
           playerId = await resolveOfferedPlayer(
             client,
             context,
             validated.offerId,
             validated.playerId
           );
-          const snapshot = await repository.capturePlayerOwnership(playerId, userId);
-          const result = await client.command(`/offers/${validated.offerId}`, {
-            method: 'PUT',
-            body: { status: 'accepted' },
-            context,
-          });
-
-          const ack = result.raw;
-          if (
-            !ack ||
-            typeof ack !== 'object' ||
-            'raw' in ack ||
-            ('success' in ack && ack.success !== true) ||
-            !(
-              ('success' in ack && ack.success === true) ||
-              ('status' in ack &&
-                typeof ack.status === 'number' &&
-                ack.status >= 200 &&
-                ack.status < 300)
-            )
-          ) {
+          const snapshot = await repository.capturePlayerOwnership(playerId, userId, scope);
+          const evidence = await acceptSellerOffer(client, context, validated.offerId);
+          if (evidence !== 'acknowledged') {
             throw new BiwengerMutationError(
-              'No se pudo confirmar la aceptación. Comprueba Biwenger antes de repetirla.'
+              evidence === 'rejected'
+                ? 'Biwenger rechazó la oferta.'
+                : 'No se pudo confirmar la aceptación. Comprueba Biwenger antes de repetirla.'
             );
           }
           try {
-            if (await hasPlayerLeftSquad(client, context, playerId)) {
+            if (await hasPlayerLeftSquad(client, { ...context, deadlineAt }, playerId)) {
               ownership = 'departed';
               if (
                 snapshot &&
-                (await repository.clearConfirmedPlayerOwner(playerId, userId, snapshot))
+                (await repository.clearConfirmedPlayerOwner(playerId, userId, {
+                  ...snapshot,
+                  leagueId: scope.leagueId,
+                }))
               ) {
                 persistence = 'updated';
               }
@@ -344,7 +353,6 @@ export function createMarketCommandService(
           } catch {
             console.error('[Market Offer Accept] Ownership reconciliation unavailable');
           }
-          return result;
         });
 
         return {

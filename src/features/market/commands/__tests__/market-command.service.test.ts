@@ -29,6 +29,7 @@ describe('Market Command Service', () => {
     vi.clearAllMocks();
     repository = {
       clearLocalPlayerOwner: vi.fn().mockResolvedValue(undefined),
+      resolveSellerScope: vi.fn().mockResolvedValue({ seasonId: '2026-27', leagueId: '910' }),
       capturePlayerOwnership: vi.fn().mockResolvedValue({ seasonId: '2026-27', version: '12' }),
       clearConfirmedPlayerOwner: vi.fn().mockResolvedValue(true),
     };
@@ -212,7 +213,19 @@ describe('Market Command Service', () => {
       mockExecuteUserProviderCommand.mockImplementation(async (actor, operation, run) => {
         expect(actor).toBe('42');
         expect(operation).toBe('offer.accept');
-        return run({ query, command }, { userId: actor });
+        return run(
+          {
+            query: (path: string, ...args: unknown[]) =>
+              path === '/account'
+                ? Promise.resolve({
+                    status: 200,
+                    data: { leagues: [{ id: 910, user: { id: 42 } }] },
+                  })
+                : query(path, ...args),
+            command,
+          },
+          { userId: actor, token: 'synthetic' }
+        );
       });
     });
 
@@ -229,16 +242,32 @@ describe('Market Command Service', () => {
       expect(command).toHaveBeenCalledExactlyOnceWith('/offers/555', {
         method: 'PUT',
         body: { status: 'accepted' },
-        context: { userId: '42' },
+        context: expect.objectContaining({ userId: '42', leagueId: '910' }),
+        delayMs: 0,
+        requireJson: true,
       });
       expect(query).toHaveBeenLastCalledWith('/user?fields=id,players(id)', {
         cache: 'no-store',
-        context: { userId: '42' },
+        context: expect.objectContaining({ userId: '42', leagueId: '910' }),
+        retries: 0,
+        delayMs: 0,
       });
       expect(repository.clearConfirmedPlayerOwner).toHaveBeenCalledExactlyOnceWith(888, '42', {
         seasonId: '2026-27',
         version: '12',
+        leagueId: '910',
       });
+    });
+
+    it('refuses missing private credentials even when defaults exist', async () => {
+      mockExecuteUserProviderCommand.mockImplementationOnce(async (_actor, _op, run) =>
+        run({ command, query }, { userId: '42' })
+      );
+      await expect(service.acceptOffer('42', { offerId: 555 })).rejects.toBeInstanceOf(
+        MarketCommandValidationError
+      );
+      expect(query).not.toHaveBeenCalled();
+      expect(command).not.toHaveBeenCalled();
     });
 
     it('blocks a different account even if its own offer matches', async () => {
