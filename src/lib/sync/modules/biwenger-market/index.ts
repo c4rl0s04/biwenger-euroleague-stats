@@ -41,6 +41,14 @@ export async function syncBiwengerMarket(
   const raw = await manager.phase('retrieve', deps.fetchMarketListings);
   const listings = await manager.phase('prepare', () => prepareMarketListings(raw));
 
+  if (listings === null) {
+    return {
+      status: 'conflict',
+      reason: 'Conflicting listings for the same player and market day',
+      summary: 'Biwenger market snapshot retained.',
+      counts: { listings: 0, skipped: 1 },
+    };
+  }
   const proposal = await manager.phase('compare', async () => {
     const saved = await readMarketSnapshot(db as Pool, seasonId, marketDate);
     return compareMarketSnapshot(marketDate, saved, listings);

@@ -116,8 +116,9 @@ changed. Provider calls finish before a write transaction opens.
 [`pipeline.ts`](../../src/lib/sync/pipeline.ts) specifies ordered dependencies and how isolated
 steps satisfy each prerequisite. An independent step may proceed after another step fails.
 The phase log identifies the unit and the failed phase. The outcome log includes proposal and
-commit counts, with the IDs of committed units where the step writes in batches. A run can
-complete with pending records or blocked steps. Inspect its step outcomes to distinguish those
+commit counts, with the IDs of committed units where the step writes in batches. A full run can
+complete with pending records or blocked steps. An explicit `--step` repair reports
+`incomplete` on a block or conflict and exits with code `2`. Inspect its step outcomes to distinguish those
 from a completed refresh with no changes.
 
 Initial roster publication requires complete season board and ownership coverage and opening

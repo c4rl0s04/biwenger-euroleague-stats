@@ -411,6 +411,58 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
       expect(retainedScores.steps[0]).toMatchObject({ status: 'pending', counts: { changed: 0 } });
       expect(await getStats()).toEqual(expected);
       lookup.set(scoresKey, savedGames);
+      {
+        const { syncData } = await import('../index');
+        const cli = await import('../../db/cli');
+        const createPool = cli.createCliPool;
+        const poolSpy = vi
+          .spyOn(cli, 'createCliPool')
+          .mockImplementation(() => createPool({ env: { DATABASE_URL: local.connectionString } }));
+        const repair = () =>
+          syncData(['--mode=bootstrap', '--season=' + season, '--step=biwenger-tournaments']);
+        const cup = (fixtures: unknown[]) =>
+          lookup.set('/tournaments/41', {
+            data: {
+              id: 41,
+              name: 'Cup',
+              phases: { league: { name: 'League' } },
+              rounds: [{ type: 'league', fixtures }],
+            },
+          });
+        const fixture = (score: number, away: number | null) => ({
+          id: 51,
+          home: { id: managerId, score },
+          away: { score: away },
+        });
+        const scores = async () =>
+          (
+            await local.pool.query(
+              'SELECT t.status, f.home_score, f.away_score FROM tournaments t JOIN tournament_fixtures f ON t.season_id=f.season_id AND t.id=f.tournament_id WHERE t.season_id=$1 AND t.id=41',
+              [season]
+            )
+          ).rows;
+        cup([{ ...fixture(5, null), status: 'active' }]);
+        await repair();
+        expect(await scores()).toMatchObject([{ status: 'active' }]);
+        cup([{ ...fixture(7, 0), status: 'finished' }]);
+        await repair();
+        expect(await scores()).toMatchObject([
+          { status: 'finished', home_score: 7, away_score: 0 },
+        ]);
+        cup([fixture(5, null)]);
+        await repair();
+        await repair();
+        expect(await scores()).toMatchObject([{ home_score: 7, away_score: 0 }]);
+        for (const partial of [
+          { id: 51, away: { score: 1 } },
+          { id: 51, home: { id: managerId, score: 1 } },
+        ]) {
+          cup([partial]);
+          await repair();
+          expect(await scores()).toMatchObject([{ home_score: 7, away_score: 0 }]);
+        }
+        poolSpy.mockRestore();
+      }
       const isolated = await runSync(
         { mode: 'bootstrap', season, step: 'initial-squads' },
         runtime
@@ -428,6 +480,48 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
       expect(replay.steps[0].status).toBe('updated');
       expect(await getStats()).toEqual(expected);
 
+      {
+        const { syncData } = await import('../index');
+        const cli = await import('../../db/cli');
+        const createPool = cli.createCliPool;
+        const poolSpy = vi
+          .spyOn(cli, 'createCliPool')
+          .mockImplementation(() => createPool({ env: { DATABASE_URL: local.connectionString } }));
+        const repair = () =>
+          syncData(['--mode=bootstrap', '--season=' + season, '--step=biwenger-tournaments']);
+        const cup = (fixtures: unknown[]) =>
+          lookup.set('/tournaments/41', {
+            data: {
+              id: 41,
+              name: 'Cup',
+              phases: { league: { name: 'League' } },
+              rounds: [{ type: 'league', fixtures }],
+            },
+          });
+        const fixture = (score: number, away: number | null) => ({
+          id: 51,
+          home: { id: managerId, score },
+          away: { score: away },
+        });
+        const snapshot = async () =>
+          Promise.all(
+            ['tournaments', 'tournament_fixtures', 'tournament_standings', 'tournament_phases'].map(
+              async (table) =>
+                (await local.pool.query('SELECT * FROM ' + table + ' WHERE season_id=$1', [season]))
+                  .rows
+            )
+          );
+        const saved = await snapshot();
+        const duplicates = [fixture(1, 0), fixture(2, 0)];
+        const results = [];
+        for (const rows of [duplicates, duplicates, [...duplicates].reverse()]) {
+          cup(rows);
+          await repair();
+          results.push(await snapshot());
+        }
+        expect(results).toEqual([saved, saved, saved]);
+        poolSpy.mockRestore();
+      }
       getSchedule.mockResolvedValue([
         { ...schedule, scheduledAt: new Date('2026-10-02T18:00:00Z'), isPlayed: false },
       ]);
@@ -446,6 +540,46 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         INSERT INTO players (id, name, euroleague_code) VALUES (910003, 'Late player', 'P002202');
         INSERT INTO player_seasons (season_id, player_id, team_id) VALUES ('2026-27', 910003, 9101);
       `);
+      {
+        const { syncData } = await import('../index');
+        const cli = await import('../../db/cli');
+        const createPool = cli.createCliPool;
+        const poolSpy = vi
+          .spyOn(cli, 'createCliPool')
+          .mockImplementation(() => createPool({ env: { DATABASE_URL: local.connectionString } }));
+        const repair = () =>
+          syncData(['--mode=bootstrap', '--season=' + season, '--step=biwenger-market']);
+        const listings = async () =>
+          (
+            await local.pool.query(
+              'SELECT * FROM market_listings WHERE season_id=$1 ORDER BY listed_at,player_id',
+              [season]
+            )
+          ).rows;
+        await local.pool.query(
+          "INSERT INTO market_listings (season_id,player_id,listed_at,price) VALUES ($1,$2,'2025-01-02',99)",
+          [season, nick]
+        );
+        const beforeMarket = await listings();
+        expect(beforeMarket.length).toBeGreaterThan(0);
+        const sales = [
+          { player: nick, price: 1 },
+          { player: nick, price: 2 },
+        ];
+        for (const rows of [sales, [...sales].reverse()]) {
+          lookup.set(endpoints.MARKET(providerLeague), { data: { sales: rows } });
+          await repair();
+          expect(await listings()).toEqual(beforeMarket);
+        }
+        lookup.set(endpoints.MARKET(providerLeague), { data: { sales: [sales[0]] } });
+        await repair();
+        const changed = await listings();
+        expect(changed).not.toEqual(beforeMarket);
+        expect(changed).toContainEqual(expect.objectContaining({ price: 99 }));
+        await repair();
+        expect(await listings()).toEqual(changed);
+        poolSpy.mockRestore();
+      }
       getBoxScore.mockResolvedValueOnce([
         mapEuroleagueBoxScoreRow(
           { Player_ID: 'P002202', Player: 'Late player', Team: 'MAD', Points: 2147483648 },
@@ -472,6 +606,15 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
       ).toEqual([]);
       expect(await getStats()).toEqual(expected);
 
+      const { syncData } = await import('../index');
+      const cli = await import('../../db/cli');
+      const createPool = cli.createCliPool;
+      const poolSpy = vi
+        .spyOn(cli, 'createCliPool')
+        .mockImplementation(() => createPool({ env: { DATABASE_URL: local.connectionString } }));
+      const repair = () =>
+        syncData(['--mode=bootstrap', '--season=' + season, '--step=initial-squads']);
+
       const savedInitial = await local.pool.query(
         'SELECT player_id, price FROM initial_squads WHERE season_id = $1',
         [season]
@@ -487,6 +630,8 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         );
         expect(rows, table).toEqual([{ round_id: round.id }]);
       }
+      expect(await repair()).toBe(2);
+      poolSpy.mockRestore();
       const staleCoverage = await runSync(
         { mode: 'bootstrap', season, step: 'initial-squads' },
         runtime
@@ -503,6 +648,109 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
           )
         ).rows
       ).toEqual(savedInitial.rows);
+
+      {
+        const { syncData } = await import('../index');
+        const cli = await import('../../db/cli');
+        const createPool = cli.createCliPool;
+        const poolSpy = vi
+          .spyOn(cli, 'createCliPool')
+          .mockImplementation(() => createPool({ env: { DATABASE_URL: local.connectionString } }));
+        const repair = () =>
+          syncData(['--mode=bootstrap', '--season=' + season, '--step=biwenger-board']);
+        const boardKey = endpoints.LEAGUE_BOARD(providerLeague, 0, 50);
+        const lateBids = [{ user: { id: managerId, name: 'Manager' }, amount: 2500000 }];
+        const boardWith = (bids: unknown[]) =>
+          lookup.set(boardKey, {
+            data: [
+              {
+                type: 'transfer',
+                date: game.date,
+                content: [{ player: powell, amount: 3000000, to: { name: 'Manager' }, bids }],
+              },
+            ],
+          });
+        const savedBids = async () =>
+          (
+            await local.pool.query(
+              'SELECT bidder_id,amount FROM transfer_bids WHERE season_id=$1',
+              [season]
+            )
+          ).rows;
+        expect(await savedBids()).toEqual([]);
+        for (const amounts of [
+          [10, 20],
+          [20, 10],
+        ]) {
+          const events = amounts.map((amount) => ({
+            type: 'transfer',
+            date: game.date,
+            content: [
+              {
+                player: powell,
+                amount: 3000000,
+                to: { name: 'Manager' },
+                bids: [{ user: { id: managerId }, amount }],
+              },
+            ],
+          }));
+          lookup.set(boardKey, { data: Array(50).fill(events[0]) });
+          lookup.set(endpoints.LEAGUE_BOARD(providerLeague, 50, 50), { data: [events[1]] });
+          const disputed = await runSync(
+            { mode: 'bootstrap', season, step: 'biwenger-board' },
+            runtime
+          );
+          expect(disputed.steps[0]).toMatchObject({
+            status: 'conflict',
+            counts: { lateBids: 0, conflicts: 1 },
+          });
+          expect(await savedBids()).toEqual([]);
+        }
+        boardWith([{ user: { id: [managerId] }, amount: 20 }]);
+        await repair();
+        expect(await savedBids()).toEqual([]);
+        boardWith([...lateBids, { user: { id: 'unknown-user' }, amount: 1 }]);
+        expect(await repair()).toBe(1);
+        expect(await savedBids()).toEqual([]);
+        boardWith(lateBids);
+        const recovered = await runSync(
+          { mode: 'bootstrap', season, step: 'biwenger-board' },
+          runtime
+        );
+        expect(recovered.steps[0]).toMatchObject({
+          committed: { lateBids: 1 },
+          counts: { transfers: 0, lateBids: 1 },
+        });
+        expect(await repair()).toBe(0);
+        const repeated = await runSync(
+          { mode: 'bootstrap', season, step: 'biwenger-board' },
+          runtime
+        );
+        expect(repeated.steps[0]).toMatchObject({
+          committed: {},
+          counts: { transfers: 0, lateBids: 0 },
+        });
+        expect(await savedBids()).toEqual([{ bidder_id: managerId, amount: 2500000 }]);
+        boardWith([{ user: { id: managerId }, amount: 99 }]);
+        const conflict = await runSync(
+          { mode: 'bootstrap', season, step: 'biwenger-board' },
+          runtime
+        );
+        expect(conflict.steps[0]).toMatchObject({ status: 'conflict', counts: { lateBids: 0 } });
+        expect(await savedBids()).toEqual([{ bidder_id: managerId, amount: 2500000 }]);
+        boardWith([]);
+        await repair();
+        expect(await savedBids()).toHaveLength(1);
+        expect(
+          (
+            await local.pool.query('SELECT id FROM fichajes WHERE season_id=$1 AND player_id=$2', [
+              season,
+              powell,
+            ])
+          ).rows
+        ).toHaveLength(1);
+        poolSpy.mockRestore();
+      }
     }, 30000);
   }
 );

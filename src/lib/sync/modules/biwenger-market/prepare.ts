@@ -26,6 +26,10 @@ export function prepareMarketListings(raw: unknown) {
       price: amount,
       seller_id: item.user ? String(item.user.id) : null,
     };
+    const previous = listings.get(id);
+    if (previous && (previous.price !== row.price || previous.seller_id !== row.seller_id)) {
+      return null;
+    }
     listings.set(id, row);
   }
 

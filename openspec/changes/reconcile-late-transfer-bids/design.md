@@ -19,3 +19,9 @@ Assert a single transfer, complete known bids and zero replay writes in PostgreS
 ## Migration Plan
 
 Ship independently after focused regression tests and CI. Revert the scoped code change if needed. Leave historical data untouched during rollback.
+
+## Approved conservative recovery
+
+The board contract supplies optional bids with a user and amount. It has no bid ID or completeness marker. The database identifies transfers by season, timestamp, player, seller, buyer and price. On the disposable CLI replay an existing transfer retained zero bids after a populated response.
+
+For existing transfers, use the bidder ID within that transfer only to detect safe additions. Accept positive integer amounts, collapse equivalent repeats and defer conflicting amounts or ambiguous identity. Never infer removal from omission. Recheck the parent and saved bids under a transaction lock before inserting. A failed insert rolls back every addition for that transfer. This does not establish how frequently the provider revises board entries.

@@ -99,7 +99,8 @@ export async function run(
       );
       if (plan.issue) {
         manager.warn(`Tournament ${tId}: ${plan.issue}`);
-        pending++;
+        if (plan.fixtureConflict) conflicts++;
+        else pending++;
         continue;
       }
       if (
@@ -137,6 +138,7 @@ export async function run(
         : synchronized
           ? ('updated' as const)
           : ('unchanged' as const),
+    reason: conflicts ? 'Conflicting tournament inputs or saved state' : undefined,
     summary: 'Biwenger tournaments synchronized.',
     counts: { tournaments: synchronized, pending, conflicts },
   };

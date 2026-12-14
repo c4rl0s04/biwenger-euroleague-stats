@@ -32,7 +32,7 @@ export interface SyncRunResult {
   runId: string;
   mode: SyncMode;
   seasonId?: string;
-  status: 'completed' | 'failed' | 'lock_unavailable';
+  status: 'completed' | 'incomplete' | 'failed' | 'lock_unavailable';
   steps: {
     stepId: string;
     status: SyncStatus | 'completed';
@@ -98,9 +98,12 @@ export class SyncManager {
   private failures = new Map<unknown, { phase: SyncPhase; unitId?: string | number }>();
   private phases: SyncRunResult['steps'][number]['phases'] = [];
 
+  private readonly selectedStep?: string;
+
   constructor(
     options: {
       mode?: SyncMode;
+      step?: string;
       useAdvisoryLock?: boolean;
       lockKey?: number;
       forceGame?: number;
@@ -112,6 +115,7 @@ export class SyncManager {
       runtime?: SyncRuntime;
     } = {}
   ) {
+    this.selectedStep = options.step;
     this.mode = options.mode ?? 'routine';
     this.useAdvisoryLock = options.useAdvisoryLock ?? true;
     this.lockKey = options.lockKey ?? 823744;
@@ -283,6 +287,7 @@ export class SyncManager {
 
     const stepResultForReporter = result ? { ...result, warnings: unrenderedWarnings } : result;
     this.reporter.stepCompleted({ step, durationMs, result: stepResultForReporter });
+    if (result?.status === 'blocked' || result?.status === 'conflict') return;
     this.recordInfo(`${step.id} completed in ${durationMs}ms.`);
   }
 
@@ -304,6 +309,7 @@ export class SyncManager {
       steps: results,
     });
 
+    let incomplete = false;
     let completedStepsCount = 0;
     const failedSteps: string[] = [];
     const unavailableSteps = new Set<string>();
@@ -438,7 +444,7 @@ export class SyncManager {
           if (result?.status === 'blocked' || result?.status === 'conflict')
             unavailableSteps.add(step.id);
           this.reportStepCompletion(step, durationMs, result);
-          completedStepsCount++;
+          if (!unavailableSteps.has(step.id)) completedStepsCount++;
         } catch (error) {
           const durationMs = Date.now() - stepStartedAt;
           const failure = this.getFailurePhase(error);
@@ -483,6 +489,8 @@ export class SyncManager {
       if (!this.runtime) await database.end();
 
       const totalDurationMs = Date.now() - startedAt;
+      const repair = results.find((row) => row.stepId === this.selectedStep);
+      incomplete = repair?.status === 'blocked' || repair?.status === 'conflict';
       if (this.hasErrors) {
         this.reporter.runFailed({
           completedSteps: completedStepsCount,
@@ -492,6 +500,10 @@ export class SyncManager {
           durationMs: totalDurationMs,
         });
         this.recordInfo('Sync finished with errors.');
+      } else if (repair && incomplete) {
+        this.log(
+          `Sync incomplete: ${repair.stepId} (${repair.status}): ${repair.reason ?? 'Step unavailable'}. Committed: ${JSON.stringify(repair.committed ?? {})}`
+        );
       } else if (!this.lockUnavailable) {
         this.reporter.runCompleted({
           mode: this.mode,
@@ -504,6 +516,6 @@ export class SyncManager {
         this.recordInfo('Sync finished successfully.');
       }
     }
-    return result(this.hasErrors ? 'failed' : 'completed');
+    return result(this.hasErrors ? 'failed' : incomplete ? 'incomplete' : 'completed');
   }
 }

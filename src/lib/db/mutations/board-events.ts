@@ -1,8 +1,18 @@
 import type { Pool } from 'pg';
 import { isDeepStrictEqual } from 'node:util';
-import { readBoardPredictions } from '../../sync/repositories/board-events';
+import {
+  readBoardPredictions,
+  readBoardTransfer,
+  readTransferBids,
+} from '../../sync/repositories/board-events';
 import { inTransaction } from '../transaction';
-import { prepareMarketMutations, type InsertFinanceParams, type InsertPorraParams } from './market';
+import {
+  prepareMarketMutations,
+  type InsertBidParams,
+  type InsertTransferParams,
+  type InsertFinanceParams,
+  type InsertPorraParams,
+} from './market';
 
 export function applyBoardPayments(db: Pool, seasonId: string, rows: InsertFinanceParams[]) {
   return inTransaction(db, async (client) => {
@@ -40,5 +50,30 @@ export function applyBoardPredictions(
     let count = 0;
     for (const { row } of changes) if (await operations.insertPorra(row)) count++;
     return count;
+  });
+}
+
+export function appendBoardBids(
+  db: Pool,
+  season: string,
+  transfer: InsertTransferParams,
+  id: number,
+  expected: Awaited<ReturnType<typeof readTransferBids>>,
+  additions: Omit<InsertBidParams, 'transfer_id'>[]
+) {
+  return inTransaction(db, async (client) => {
+    const locked = await client.query(
+      'SELECT id FROM fichajes WHERE season_id=$1 AND id=$2 FOR UPDATE',
+      [season, id]
+    );
+    if (
+      !locked.rowCount ||
+      (await readBoardTransfer(client, season, transfer)) !== id ||
+      !isDeepStrictEqual(expected, await readTransferBids(client, season, id))
+    )
+      return false;
+    const writer = prepareMarketMutations(client, { seasonId: season });
+    for (const bid of additions) await writer.insertBid({ ...bid, transfer_id: id });
+    return true;
   });
 }
