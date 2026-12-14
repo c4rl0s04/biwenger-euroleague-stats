@@ -533,6 +533,37 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
             )
           ).rows;
         expect(await savedBids()).toEqual([]);
+        for (const amounts of [
+          [10, 20],
+          [20, 10],
+        ]) {
+          const events = amounts.map((amount) => ({
+            type: 'transfer',
+            date: game.date,
+            content: [
+              {
+                player: powell,
+                amount: 3000000,
+                to: { name: 'Manager' },
+                bids: [{ user: { id: managerId }, amount }],
+              },
+            ],
+          }));
+          lookup.set(boardKey, { data: Array(50).fill(events[0]) });
+          lookup.set(endpoints.LEAGUE_BOARD(providerLeague, 50, 50), { data: [events[1]] });
+          const disputed = await runSync(
+            { mode: 'bootstrap', season, step: 'biwenger-board' },
+            runtime
+          );
+          expect(disputed.steps[0]).toMatchObject({
+            status: 'conflict',
+            counts: { lateBids: 0, conflicts: 1 },
+          });
+          expect(await savedBids()).toEqual([]);
+        }
+        boardWith([{ user: { id: [managerId] }, amount: 20 }]);
+        await repair();
+        expect(await savedBids()).toEqual([]);
         boardWith([...lateBids, { user: { id: 'unknown-user' }, amount: 1 }]);
         expect(await repair()).toBe(1);
         expect(await savedBids()).toEqual([]);

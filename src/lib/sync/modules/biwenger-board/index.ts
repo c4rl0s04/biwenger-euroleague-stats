@@ -1,3 +1,4 @@
+import type { TransferDecision } from '../../../api/biwenger-board-transfer';
 import type { Pool } from 'pg';
 import { getBiwengerRunLeague } from '../../../api/biwenger-league-context';
 import { CONFIG } from '../../../config';
@@ -78,6 +79,7 @@ export async function syncBiwengerBoard(
   const limit = 50;
   let moreTransfers = true;
   let totalTransfers = 0;
+  const existingTransfers = new Map<number, Extract<TransferDecision, { kind: 'transfer' }>>();
   let lateBids = 0;
   let bidConflicts = 0;
   let totalPorras = 0;
@@ -199,33 +201,9 @@ export async function syncBiwengerBoard(
           if (!stored) manager.countProposed('transfers', 1);
           if (stored) {
             if (!entry.bids.length) continue;
-            const { saved, additions } = await manager.phase(
-              'compare',
-              async () => {
-                const saved = await readTransferBids(pool, seasonId, stored);
-                return { saved, additions: missingBids(entry.bids, saved) };
-              },
-              timestamp
-            );
-            if (!additions) {
-              conflicts++;
-              bidConflicts++;
-              continue;
-            }
-            if (!additions.length) continue;
-            manager.countProposed('lateBids', additions.length);
-            const applied = await manager.phase(
-              'apply',
-              () => appendBoardBids(pool, seasonId, entry.transfer, stored, saved, additions),
-              timestamp
-            );
-            if (!applied) {
-              conflicts++;
-              bidConflicts++;
-              continue;
-            }
-            lateBids += additions.length;
-            manager.countCommitted('lateBids', additions.length, stored);
+            const pending = existingTransfers.get(stored);
+            if (pending) pending.bids.push(...entry.bids);
+            else existingTransfers.set(stored, entry);
             continue;
           }
           if (
@@ -246,6 +224,38 @@ export async function syncBiwengerBoard(
     } else {
       offset += limit;
     }
+  }
+
+  // The same transfer can span board pages. Validate all its bids before the first write.
+  for (const [stored, entry] of existingTransfers) {
+    const timestamp = entry.transfer.timestamp;
+    const { saved, additions } = await manager.phase(
+      'compare',
+      async () => {
+        const saved = await readTransferBids(pool, seasonId, stored);
+        return { saved, additions: missingBids(entry.bids, saved) };
+      },
+      timestamp
+    );
+    if (!additions) {
+      conflicts++;
+      bidConflicts++;
+      continue;
+    }
+    if (!additions.length) continue;
+    manager.countProposed('lateBids', additions.length);
+    const applied = await manager.phase(
+      'apply',
+      () => appendBoardBids(pool, seasonId, entry.transfer, stored, saved, additions),
+      timestamp
+    );
+    if (!applied) {
+      conflicts++;
+      bidConflicts++;
+      continue;
+    }
+    lateBids += additions.length;
+    manager.countCommitted('lateBids', additions.length, stored);
   }
 
   const { rows, ambiguous } = await manager.phase('compare', () => latestPredictions(predictions));
