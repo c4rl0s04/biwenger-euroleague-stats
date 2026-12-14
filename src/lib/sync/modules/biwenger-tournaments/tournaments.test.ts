@@ -202,3 +202,19 @@ it('collapses identical scoped fixtures and rejects cross-phase collisions', () 
   expect(compare([round]).fixtures).toHaveLength(1);
   expect(compare([round, { ...round, type: 'final' }]).issue).toContain('Contradictory');
 });
+
+it.each([true, [1], '0x1', '1e2', 0, -1, 2147483648].map((id) => ({ id })))(
+  'rejects invalid fixture identity $id',
+  ({ id }) => {
+    const prepared = prepareTournament(
+      { id: 41, name: 'Cup', rounds: [{ type: 'league', fixtures: [{ id }] }] },
+      41,
+      1,
+      1
+    );
+    expect(
+      compareTournament(prepared, { tournament: null, phases: [], fixtures: [], standings: [] })
+        .fixtureConflict
+    ).toBe(true);
+  }
+);

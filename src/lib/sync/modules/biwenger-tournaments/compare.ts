@@ -50,19 +50,13 @@ export function compareTournament(prepared: PreparedTournament, stored: Tourname
 
   // Storage is scoped by season and tournament. Phase is part of the value.
   const received = new Map<number, PreparedTournament['fixtures'][number]>();
-  let fixtureConflict = false;
-  for (const fixture of prepared.fixtures) {
-    const id = Number(fixture.id);
-    if (!Number.isSafeInteger(id) || id <= 0) {
-      fixtureConflict = true;
-      issue = 'Invalid Biwenger tournament fixture identity';
-      break;
-    }
-    const row = { ...fixture, id };
+  let fixtureConflict = prepared.invalidFixtureId;
+  if (fixtureConflict) issue = 'Invalid Biwenger tournament fixture identity';
+  for (const row of prepared.fixtures) {
     const previous = received.get(row.id);
     if (previous && !sameFields(row, previous)) {
       fixtureConflict = true;
-      issue = `Contradictory Biwenger tournament fixture ${id}`;
+      issue = `Contradictory Biwenger tournament fixture ${row.id}`;
       break;
     }
     received.set(row.id, row);
