@@ -12,7 +12,7 @@ describe('Biwenger Tournaments Service', () => {
       expect(computeTournamentStatus({ status: 'finished' })).toBe('finished');
     });
 
-    it('returns finished when all matches across all rounds are finished or have scores', () => {
+    it('respects active status even when all known matches are finished', () => {
       const data = {
         status: 'active',
         rounds: [
@@ -24,7 +24,28 @@ describe('Biwenger Tournaments Service', () => {
           },
         ],
       };
-      expect(computeTournamentStatus(data)).toBe('finished');
+      expect(computeTournamentStatus(data)).toBe('active');
+    });
+
+    it.each([
+      ['active', 5, 0, 'active'],
+      ['postponed', 0, 0, 'active'],
+      [undefined, 5, null, 'active'],
+      [undefined, null, 5, 'active'],
+      [undefined, 0, 0, 'finished'],
+      ['finished', 0, 0, 'finished'],
+      [undefined, '5', 0, 'active'],
+    ])('evaluates %s with %s and %s', (status, home, away, expected) => {
+      expect(
+        computeTournamentStatus({
+          rounds: [{ fixtures: [{ status, home: { score: home }, away: { score: away } }] }],
+        })
+      ).toBe(expected);
+    });
+
+    it('requires evidence without fixtures', () => {
+      expect(computeTournamentStatus({ rounds: [] })).toBe('active');
+      expect(computeTournamentStatus({ status: 'active', winner: { id: 1 } })).toBe('active');
     });
 
     it('returns active when any match is scheduled and unscored', () => {
