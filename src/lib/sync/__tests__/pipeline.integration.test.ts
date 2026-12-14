@@ -446,6 +446,46 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         INSERT INTO players (id, name, euroleague_code) VALUES (910003, 'Late player', 'P002202');
         INSERT INTO player_seasons (season_id, player_id, team_id) VALUES ('2026-27', 910003, 9101);
       `);
+      {
+        const { syncData } = await import('../index');
+        const cli = await import('../../db/cli');
+        const createPool = cli.createCliPool;
+        const poolSpy = vi
+          .spyOn(cli, 'createCliPool')
+          .mockImplementation(() => createPool({ env: { DATABASE_URL: local.connectionString } }));
+        const repair = () =>
+          syncData(['--mode=bootstrap', '--season=' + season, '--step=biwenger-market']);
+        const listings = async () =>
+          (
+            await local.pool.query(
+              'SELECT * FROM market_listings WHERE season_id=$1 ORDER BY listed_at,player_id',
+              [season]
+            )
+          ).rows;
+        await local.pool.query(
+          "INSERT INTO market_listings (season_id,player_id,listed_at,price) VALUES ($1,$2,'2025-01-02',99)",
+          [season, nick]
+        );
+        const beforeMarket = await listings();
+        expect(beforeMarket.length).toBeGreaterThan(0);
+        const sales = [
+          { player: nick, price: 1 },
+          { player: nick, price: 2 },
+        ];
+        for (const rows of [sales, [...sales].reverse()]) {
+          lookup.set(endpoints.MARKET(providerLeague), { data: { sales: rows } });
+          await repair();
+          expect(await listings()).toEqual(beforeMarket);
+        }
+        lookup.set(endpoints.MARKET(providerLeague), { data: { sales: [sales[0]] } });
+        await repair();
+        const changed = await listings();
+        expect(changed).not.toEqual(beforeMarket);
+        expect(changed).toContainEqual(expect.objectContaining({ price: 99 }));
+        await repair();
+        expect(await listings()).toEqual(changed);
+        poolSpy.mockRestore();
+      }
       getBoxScore.mockResolvedValueOnce([
         mapEuroleagueBoxScoreRow(
           { Player_ID: 'P002202', Player: 'Late player', Team: 'MAD', Points: 2147483648 },
