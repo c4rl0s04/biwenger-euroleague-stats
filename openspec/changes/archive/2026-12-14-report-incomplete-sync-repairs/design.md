@@ -2,7 +2,7 @@
 
 ## Context
 
-An isolated repair can report success when the requested step returns blocked or conflict. See the [sync audit](../../../docs/audits/2026-12-sync-reliability.md).
+An isolated repair can report success when the requested step returns blocked or conflict. See the [sync audit](../../../../docs/audits/2026-12-sync-reliability.md).
 
 ## Goals / Non-Goals
 

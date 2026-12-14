@@ -2,7 +2,7 @@
 
 ## Context
 
-Existing board transfers bypass insertion, so bids supplied later may remain missing. See the [sync audit](../../../docs/audits/2026-12-sync-reliability.md).
+Existing board transfers bypass insertion, so bids supplied later may remain missing. See the [sync audit](../../../../docs/audits/2026-12-sync-reliability.md).
 
 ## Goals / Non-Goals
 

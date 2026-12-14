@@ -2,7 +2,7 @@
 
 ## Context
 
-A single nonzero score can close a tournament while two zero scores can look absent. See the [sync audit](../../../docs/audits/2026-12-sync-reliability.md).
+A single nonzero score can close a tournament while two zero scores can look absent. See the [sync audit](../../../../docs/audits/2026-12-sync-reliability.md).
 
 ## Goals / Non-Goals
 
