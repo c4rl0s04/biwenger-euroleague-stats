@@ -58,6 +58,15 @@ export function compareTournament(prepared: PreparedTournament, stored: Tourname
     activePhaseIds,
     phases: phaseWrites,
     fixtures: prepared.fixtures
+      .filter((row) => {
+        const previous = fixtures.get(row.id);
+        if (!previous || previous.home_score == null || previous.away_score == null) return true;
+        // A missing participant cannot establish that a completed result has changed.
+        return !(
+          (previous.home_user_id != null && row.home_user_id == null) ||
+          (previous.away_user_id != null && row.away_user_id == null)
+        );
+      })
       .map((row) => {
         const previous = fixtures.get(row.id);
         if (

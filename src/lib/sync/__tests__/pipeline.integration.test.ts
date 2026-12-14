@@ -453,6 +453,14 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         await repair();
         await repair();
         expect(await scores()).toMatchObject([{ home_score: 7, away_score: 0 }]);
+        for (const partial of [
+          { id: 51, away: { score: 1 } },
+          { id: 51, home: { id: managerId, score: 1 } },
+        ]) {
+          cup([partial]);
+          await repair();
+          expect(await scores()).toMatchObject([{ home_score: 7, away_score: 0 }]);
+        }
         poolSpy.mockRestore();
       }
       const isolated = await runSync(
