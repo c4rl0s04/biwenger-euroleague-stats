@@ -5,32 +5,26 @@ import type {
 } from '../../../db/mutations/tournaments';
 
 export function computeTournamentStatus(data: any): 'active' | 'finished' {
-  if (data.winner) return 'finished';
   if (data.status === 'finished') return 'finished';
+  if (data.status != null) return 'active';
+  if (data.winner) return 'finished';
+  if (!Array.isArray(data.rounds)) return 'active';
 
-  if (data.rounds && Array.isArray(data.rounds)) {
-    let allFinished = true;
-    let hasMatches = false;
-
-    for (const round of data.rounds) {
-      if (round.fixtures) {
-        for (const f of round.fixtures) {
-          hasMatches = true;
-          if (f.status !== 'finished' && !f.home?.score && !f.away?.score) {
-            allFinished = false;
-            break;
-          }
-        }
-      }
-      if (!allFinished) break;
-    }
-
-    if (hasMatches && allFinished) {
-      return 'finished';
+  let hasFixtures = false;
+  for (const round of data.rounds) {
+    if (!Array.isArray(round.fixtures)) return 'active';
+    for (const fixture of round.fixtures) {
+      hasFixtures = true;
+      if (fixture.status === 'finished') continue;
+      if (
+        fixture.status != null ||
+        !Number.isFinite(fixture.home?.score) ||
+        !Number.isFinite(fixture.away?.score)
+      )
+        return 'active';
     }
   }
-
-  return (data.status || 'active') as 'active' | 'finished';
+  return hasFixtures ? 'finished' : 'active';
 }
 
 export function prepareTournament(data: any, id: number, leagueId: number, timestamp: number) {
@@ -45,6 +39,7 @@ export function prepareTournament(data: any, id: number, leagueId: number, times
     throw new Error(`Invalid Biwenger tournament ${id}.`);
   }
   const phasesList: { type: string; name: string; order: number }[] = [];
+  let invalidFixtureId = false;
   const fixtures: (Omit<UpsertFixtureParams, 'phase_id'> & {
     phaseType: string;
   })[] = [];
@@ -90,11 +85,17 @@ export function prepareTournament(data: any, id: number, leagueId: number, times
 
       if (round.fixtures && Array.isArray(round.fixtures)) {
         for (const fixture of round.fixtures) {
+          const rawId: unknown = fixture?.id;
+          const id = typeof rawId === 'string' && /^[0-9]+$/.test(rawId) ? Number(rawId) : rawId;
+          if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0 || id > 2147483647) {
+            invalidFixtureId = true;
+            continue;
+          }
           const homeId = fixture.home?.id ? String(fixture.home.id) : null;
           const awayId = fixture.away?.id ? String(fixture.away.id) : null;
 
           fixtures.push({
-            id: fixture.id,
+            id,
             tournament_id: data.id,
             phaseType,
             round_name: roundName,
@@ -143,5 +144,5 @@ export function prepareTournament(data: any, id: number, leagueId: number, times
     }
   }
 
-  return { tournament, phasesList, fixtures, standings };
+  return { tournament, phasesList, fixtures, invalidFixtureId, standings };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { run } from './index';
-import { computeTournamentStatus } from './prepare';
+import { compareTournament } from './compare';
+import { prepareTournament, computeTournamentStatus } from './prepare';
 
 describe('Biwenger Tournaments Service', () => {
   describe('computeTournamentStatus', () => {
@@ -12,7 +13,7 @@ describe('Biwenger Tournaments Service', () => {
       expect(computeTournamentStatus({ status: 'finished' })).toBe('finished');
     });
 
-    it('returns finished when all matches across all rounds are finished or have scores', () => {
+    it('respects active status even when all known matches are finished', () => {
       const data = {
         status: 'active',
         rounds: [
@@ -24,7 +25,28 @@ describe('Biwenger Tournaments Service', () => {
           },
         ],
       };
-      expect(computeTournamentStatus(data)).toBe('finished');
+      expect(computeTournamentStatus(data)).toBe('active');
+    });
+
+    it.each([
+      ['active', 5, 0, 'active'],
+      ['postponed', 0, 0, 'active'],
+      [undefined, 5, null, 'active'],
+      [undefined, null, 5, 'active'],
+      [undefined, 0, 0, 'finished'],
+      ['finished', 0, 0, 'finished'],
+      [undefined, '5', 0, 'active'],
+    ])('evaluates %s with %s and %s', (status, home, away, expected) => {
+      expect(
+        computeTournamentStatus({
+          rounds: [{ fixtures: [{ status, home: { score: home }, away: { score: away } }] }],
+        })
+      ).toBe(expected);
+    });
+
+    it('requires evidence without fixtures', () => {
+      expect(computeTournamentStatus({ rounds: [] })).toBe('active');
+      expect(computeTournamentStatus({ status: 'active', winner: { id: 1 } })).toBe('active');
     });
 
     it('returns active when any match is scheduled and unscored', () => {
@@ -188,3 +210,32 @@ describe('Biwenger Tournaments Service', () => {
     });
   });
 });
+
+it('collapses identical scoped fixtures and rejects cross-phase collisions', () => {
+  const round = { type: 'league', fixtures: [{ id: 51 }, { id: '51' }] };
+  const compare = (rounds: unknown[]) =>
+    compareTournament(prepareTournament({ id: 41, name: 'Cup', rounds }, 41, 1, 1), {
+      tournament: null,
+      phases: [],
+      fixtures: [],
+      standings: [],
+    });
+  expect(compare([round]).fixtures).toHaveLength(1);
+  expect(compare([round, { ...round, type: 'final' }]).issue).toContain('Contradictory');
+});
+
+it.each([true, [1], '0x1', '1e2', 0, -1, 2147483648].map((id) => ({ id })))(
+  'rejects invalid fixture identity $id',
+  ({ id }) => {
+    const prepared = prepareTournament(
+      { id: 41, name: 'Cup', rounds: [{ type: 'league', fixtures: [{ id }] }] },
+      41,
+      1,
+      1
+    );
+    expect(
+      compareTournament(prepared, { tournament: null, phases: [], fixtures: [], standings: [] })
+        .fixtureConflict
+    ).toBe(true);
+  }
+);
