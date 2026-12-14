@@ -163,6 +163,9 @@ codes and checks the target state again when applying it.
 - `pending` marks unavailable or unresolved data. `blocked` identifies an unavailable
   prerequisite. `conflict` requires a new comparison with stored state. `no_work` means
   there were no eligible changes to process, and `unchanged` means the saved values matched.
+- An explicit `--step` repair that is `blocked` or encounters a `conflict` reports
+  `incomplete` and exits with code `2`. Inspect the step reason and committed counts before
+  retrying. Hard failures exit with code `1`. Independent steps in a full run can still proceed.
 - A sync that cannot acquire the advisory lock logs `lock_unavailable` and exits with code `75`.
   GitHub Actions marks the job as failed and the blocked run writes no data. A contended
   player-mapping preview exits with code `1`. A successful run with no eligible work exits

@@ -217,6 +217,10 @@ export class SyncReporter {
       }
     }
 
+    if (result?.status === 'blocked' || result?.status === 'conflict') {
+      this.writer.log(`Incomplete (${result.status})`);
+      return;
+    }
     this.writer.log(`✓ Completed in ${formatDuration(durationMs)}`);
   }
 
