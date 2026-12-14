@@ -2,7 +2,7 @@
 
 ## Context
 
-Repeated fixture IDs can produce competing updates against one saved baseline and alternate results on replay. See the [sync audit](../../../docs/audits/2026-12-sync-reliability.md).
+Repeated fixture IDs can produce competing updates against one saved baseline and alternate results on replay. See the [sync audit](../../../../docs/audits/2026-12-sync-reliability.md).
 
 ## Goals / Non-Goals
 
