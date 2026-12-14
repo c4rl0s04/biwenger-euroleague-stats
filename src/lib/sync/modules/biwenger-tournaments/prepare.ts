@@ -39,6 +39,7 @@ export function prepareTournament(data: any, id: number, leagueId: number, times
     throw new Error(`Invalid Biwenger tournament ${id}.`);
   }
   const phasesList: { type: string; name: string; order: number }[] = [];
+  let invalidFixtureId = false;
   const fixtures: (Omit<UpsertFixtureParams, 'phase_id'> & {
     phaseType: string;
   })[] = [];
@@ -84,11 +85,17 @@ export function prepareTournament(data: any, id: number, leagueId: number, times
 
       if (round.fixtures && Array.isArray(round.fixtures)) {
         for (const fixture of round.fixtures) {
+          const rawId: unknown = fixture?.id;
+          const id = typeof rawId === 'string' && /^[0-9]+$/.test(rawId) ? Number(rawId) : rawId;
+          if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0 || id > 2147483647) {
+            invalidFixtureId = true;
+            continue;
+          }
           const homeId = fixture.home?.id ? String(fixture.home.id) : null;
           const awayId = fixture.away?.id ? String(fixture.away.id) : null;
 
           fixtures.push({
-            id: fixture.id,
+            id,
             tournament_id: data.id,
             phaseType,
             round_name: roundName,
@@ -137,5 +144,5 @@ export function prepareTournament(data: any, id: number, leagueId: number, times
     }
   }
 
-  return { tournament, phasesList, fixtures, standings };
+  return { tournament, phasesList, fixtures, invalidFixtureId, standings };
 }

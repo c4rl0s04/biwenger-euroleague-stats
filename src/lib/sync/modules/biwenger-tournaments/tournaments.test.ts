@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { run } from './index';
-import { computeTournamentStatus } from './prepare';
+import { compareTournament } from './compare';
+import { prepareTournament, computeTournamentStatus } from './prepare';
 
 describe('Biwenger Tournaments Service', () => {
   describe('computeTournamentStatus', () => {
@@ -209,3 +210,32 @@ describe('Biwenger Tournaments Service', () => {
     });
   });
 });
+
+it('collapses identical scoped fixtures and rejects cross-phase collisions', () => {
+  const round = { type: 'league', fixtures: [{ id: 51 }, { id: '51' }] };
+  const compare = (rounds: unknown[]) =>
+    compareTournament(prepareTournament({ id: 41, name: 'Cup', rounds }, 41, 1, 1), {
+      tournament: null,
+      phases: [],
+      fixtures: [],
+      standings: [],
+    });
+  expect(compare([round]).fixtures).toHaveLength(1);
+  expect(compare([round, { ...round, type: 'final' }]).issue).toContain('Contradictory');
+});
+
+it.each([true, [1], '0x1', '1e2', 0, -1, 2147483648].map((id) => ({ id })))(
+  'rejects invalid fixture identity $id',
+  ({ id }) => {
+    const prepared = prepareTournament(
+      { id: 41, name: 'Cup', rounds: [{ type: 'league', fixtures: [{ id }] }] },
+      41,
+      1,
+      1
+    );
+    expect(
+      compareTournament(prepared, { tournament: null, phases: [], fixtures: [], standings: [] })
+        .fixtureConflict
+    ).toBe(true);
+  }
+);

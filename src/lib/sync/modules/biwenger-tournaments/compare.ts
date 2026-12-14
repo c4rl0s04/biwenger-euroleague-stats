@@ -48,10 +48,26 @@ export function compareTournament(prepared: PreparedTournament, stored: Tourname
     receivedStandings.set(key, row);
   }
 
+  // Storage is scoped by season and tournament. Phase is part of the value.
+  const received = new Map<number, PreparedTournament['fixtures'][number]>();
+  let fixtureConflict = prepared.invalidFixtureId;
+  if (fixtureConflict) issue = 'Invalid Biwenger tournament fixture identity';
+  for (const row of prepared.fixtures) {
+    const previous = received.get(row.id);
+    if (previous && !sameFields(row, previous)) {
+      fixtureConflict = true;
+      issue = `Contradictory Biwenger tournament fixture ${row.id}`;
+      break;
+    }
+    received.set(row.id, row);
+  }
+  prepared = { ...prepared, fixtures: Array.from(received.values()) };
+
   return {
     id: tournament.id,
     expected: stored,
     issue,
+    fixtureConflict,
     tournament: sameFields(tournament, stored.tournament)
       ? null
       : { ...tournament, updated_at: updatedAt },
