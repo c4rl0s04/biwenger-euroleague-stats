@@ -16,6 +16,7 @@ status: active
 - [Design system](../product/design-system.md) — current tokens, primitives, and compositions.
 - [Data and sync](data-and-sync.md) — local-first data ingestion, persistence ownership, and write safety.
 - [Authentication and security](authentication-and-security.md) — page protection, credentials, database access, and API responsibilities.
+- [Biwenger integration brief](biwenger-provider-brief.md) — proposed scope, seller pilot and regression criteria.
 
 See [GitHub Issues](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues) for open work
 and [migration history](../migration/README.md) for rollout evidence.
