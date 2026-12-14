@@ -227,7 +227,7 @@ export async function syncBiwengerBoard(
   }
 
   // The same transfer can span board pages. Validate all its bids before the first write.
-  for (const [stored, entry] of existingTransfers) {
+  for (const [stored, entry] of Array.from(existingTransfers)) {
     const timestamp = entry.transfer.timestamp;
     const { saved, additions } = await manager.phase(
       'compare',
