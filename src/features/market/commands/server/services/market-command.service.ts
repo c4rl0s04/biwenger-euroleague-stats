@@ -1,4 +1,5 @@
 import 'server-only';
+import { publishDeparture } from '@/features/ownership/server';
 
 import {
   executeUserProviderCommand,
@@ -338,18 +339,20 @@ export function createMarketCommandService(
             );
           }
           try {
-            if (await hasPlayerLeftSquad(client, { ...context, deadlineAt }, playerId)) {
-              ownership = 'departed';
-              if (
-                snapshot &&
-                (await repository.clearConfirmedPlayerOwner(playerId, userId, {
-                  ...snapshot,
-                  leagueId: scope.leagueId,
-                }))
-              ) {
-                persistence = 'updated';
-              }
-            }
+            const departed = await hasPlayerLeftSquad(client, { ...context, deadlineAt }, playerId);
+            if (departed) ownership = 'departed';
+            const publication = await publishDeparture(
+              {
+                playerId,
+                ownerId: userId,
+                scope,
+                snapshot,
+                acknowledged: evidence === 'acknowledged',
+                departed,
+              },
+              repository.clearConfirmedPlayerOwner
+            );
+            if (publication.status === 'applied') persistence = 'updated';
           } catch {
             console.error('[Market Offer Accept] Ownership reconciliation unavailable');
           }

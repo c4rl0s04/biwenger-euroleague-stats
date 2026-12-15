@@ -1,9 +1,11 @@
-import type { Pool } from 'pg';
-import { captureOwnership } from '../../repositories/ownership';
+import {
+  captureOwnership,
+  eligibleSeason,
+  compareOwnership,
+  publishRoster,
+} from '@/features/ownership/server';
 
 import type { SyncManager } from '../../manager';
-import { applyOwnership } from './apply';
-import { compareOwnership } from './compare';
 import { prepareOwnership } from './prepare';
 import {
   defaultSquadsDependencies,
@@ -27,19 +29,14 @@ export async function syncBiwengerSquads(
   dependencies: BiwengerSquadsDependencies = defaultSquadsDependencies
 ): Promise<BiwengerSquadsSyncResult> {
   const { db, seasonId } = manager.context;
-  if (!db || 'release' in db || !seasonId)
+  if (!db || !('totalCount' in db) || !seasonId)
     throw new Error('Squad sync requires a database and a resolved season.');
   manager.log('Syncing squads and ownership');
 
   delete manager.context.completeOwnershipSeason;
-  const baseline = await manager.phase('compare', () => captureOwnership(db as Pool, seasonId));
-  const { season, users } = baseline;
-  if (
-    !season?.source_league_id ||
-    season.status !== 'active' ||
-    season.is_sync_enabled === false ||
-    season.source_league_id !== manager.context.season?.sourceLeagueId
-  ) {
+  const baseline = await manager.phase('compare', () => captureOwnership(db, seasonId));
+  const { users } = baseline;
+  if (!eligibleSeason(baseline, manager.context.season?.sourceLeagueId)) {
     return {
       status: 'conflict',
       summary: 'Biwenger ownership retained.',
@@ -59,29 +56,25 @@ export async function syncBiwengerSquads(
   }
 
   const received = await manager.phase('retrieve', () => retrieveSquads(users, dependencies));
-  const ownership = await manager.phase('prepare', () => prepareOwnership(received));
-  const proposal = await manager.phase('compare', async () =>
-    compareOwnership(baseline, ownership)
-  );
-  manager.countProposed('ownershipSnapshots', proposal.changed ? 1 : 0);
-  const counts = { users: users.length, playersOwned: ownership.length };
-  const applied = await manager.phase('apply', () =>
-    applyOwnership(db as Pool, seasonId, proposal)
-  );
-  if (applied) {
+  const squads = await manager.phase('prepare', () => prepareOwnership(received));
+  const proposal = await manager.phase('compare', async () => compareOwnership(baseline, squads));
+  if (!proposal) throw new Error('Incomplete squad coverage.');
+  manager.countProposed('ownershipSnapshots', proposal.affected.length ? 1 : 0);
+  const counts = { users: users.length, playersOwned: proposal.ownership.length };
+  const result = await manager.phase('apply', () => publishRoster(db, proposal));
+  if (result.status === 'applied' || result.status === 'unchanged') {
     manager.context.completeOwnershipSeason = seasonId;
-    if (!proposal.changed)
+    if (result.status === 'unchanged')
       return { status: 'unchanged', summary: 'Current Biwenger ownership verified.', counts };
     manager.countCommitted('ownershipSnapshots');
+    return { status: 'updated', summary: 'Current Biwenger ownership synchronized.', counts };
   }
-  return applied
-    ? { status: 'updated', summary: 'Current Biwenger ownership synchronized.', counts }
-    : {
-        status: 'conflict',
-        summary: 'Biwenger ownership retained.',
-        reason: 'Season, memberships or ownership changed during retrieval',
-        counts,
-      };
+  return {
+    status: 'conflict',
+    summary: 'Biwenger ownership retained.',
+    reason: 'Season, memberships or ownership changed during retrieval',
+    counts,
+  };
 }
 
 export const run = syncBiwengerSquads;

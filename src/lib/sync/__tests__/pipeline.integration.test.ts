@@ -1,3 +1,6 @@
+import { drizzle } from 'drizzle-orm/node-postgres';
+import * as schema from '../../db/schema';
+import { createSellerOwnershipRepository, publishDeparture } from '@/features/ownership/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { biwengerProviderClient } from '@/features/provider/server';
 import {
@@ -449,7 +452,30 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
           });
 
         // A separate session commits while the CLI is waiting for its roster.
-        duringRead(() => changeOwner(null));
+        const scope = { seasonId: season, leagueId: providerLeague };
+        const seller = createSellerOwnershipRepository(
+          drizzle(local.pool, { schema }),
+          async () => scope,
+          async (id) => expect(id).toBe(season)
+        );
+        const captureSeller = () => seller.capturePlayerOwnership(nick, managerId, scope);
+        const confirmDeparture = (snapshot: Awaited<ReturnType<typeof captureSeller>>) =>
+          publishDeparture(
+            {
+              scope,
+              snapshot,
+              playerId: nick,
+              ownerId: managerId,
+              acknowledged: true,
+              departed: true,
+            },
+            seller.clearConfirmedPlayerOwner
+          );
+        const originalOwner = await captureSeller();
+        duringRead(async () =>
+          expect((await confirmDeparture(originalOwner)).status).toBe('applied')
+        );
+
         expect(await runSquads()).toBe(2);
         expect((await owner()).owner_id).toBeNull();
         await changeOwner(managerId);
@@ -468,18 +494,11 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         });
         expect(await runSquads()).toBe(2);
         expect((await owner()).owner_id).toBe(managerId);
-        const beforeImport = await owner();
+        const beforeImport = await captureSeller();
         expect(await runSquads()).toBe(0);
         const afterImport = await owner();
         expect(afterImport.owner_id).toBeNull();
-        expect(
-          (
-            await local.pool.query(
-              'UPDATE player_seasons SET owner_id=NULL WHERE season_id=$1 AND player_id=$2 AND xmin::text=$3',
-              [season, nick, beforeImport.version]
-            )
-          ).rowCount
-        ).toBe(0);
+        expect((await confirmDeparture(beforeImport)).status).toBe('conflict');
         expect(await runSquads()).toBe(0);
         expect(await owner()).toEqual(afterImport);
         lookup.set(endpoints.USER_PLAYERS(managerId), originalSquad);

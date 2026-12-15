@@ -1,39 +1,30 @@
+import type { OwnershipBaseline } from '../policy';
 import type { Pool, PoolClient } from 'pg';
-import { inTransaction } from '../../db/transaction';
+import { inTransaction } from '@/lib/db/transaction';
 
-export interface OwnerAssignment {
-  player_id: number;
-  owner_id: string;
-}
-
-export async function readOwnershipBaseline(client: PoolClient, seasonId: string, lock = false) {
+export async function readOwnershipBaseline(
+  client: PoolClient,
+  seasonId: string,
+  lock = false
+): Promise<OwnershipBaseline> {
   const {
     rows: [season],
-  } = await client.query<{
-    source_league_id: string | null;
-    status: string;
-    is_sync_enabled: boolean | null;
-    version: string;
-  }>(
+  } = await client.query<NonNullable<OwnershipBaseline['season']>>(
     `SELECT source_league_id, status, is_sync_enabled, xmin::text AS version
       FROM seasons WHERE id=$1 ${lock ? 'FOR SHARE' : ''}`,
     [seasonId]
   );
-  const { rows: users } = await client.query<{ id: string; version: string }>(
+  const { rows: users } = await client.query<OwnershipBaseline['users'][number]>(
     `SELECT user_id AS id, xmin::text AS version FROM user_seasons
      WHERE season_id=$1 AND COALESCE(status, 'active')='active' ORDER BY name, user_id`,
     [seasonId]
   );
-  const { rows: players } = await client.query<{
-    player_id: number;
-    owner_id: string | null;
-    version: string;
-  }>(
+  const { rows: players } = await client.query<OwnershipBaseline['players'][number]>(
     `SELECT player_id, owner_id, xmin::text AS version FROM player_seasons
      WHERE season_id=$1 ORDER BY player_id`,
     [seasonId]
   );
-  return { season, users, players };
+  return { seasonId, season, users, players };
 }
 
 export function captureOwnership(db: Pool, seasonId: string) {
@@ -42,5 +33,3 @@ export function captureOwnership(db: Pool, seasonId: string) {
     return readOwnershipBaseline(client, seasonId);
   });
 }
-
-export type OwnershipBaseline = Awaited<ReturnType<typeof captureOwnership>>;

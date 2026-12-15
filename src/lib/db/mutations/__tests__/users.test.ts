@@ -49,22 +49,4 @@ describe('user mutations season isolation', () => {
     );
     expect(db.query).not.toHaveBeenCalled();
   });
-
-  it('replaces ownership for the selected season in one query', async () => {
-    const db = createMockDb();
-    const mutations = prepareUserMutations(db, { seasonId: '2026-27' });
-    const ownership = [{ player_id: 101, owner_id: 'u1' }];
-
-    await mutations.replaceSeasonOwnership(ownership);
-
-    expect(db.query).toHaveBeenCalledTimes(1);
-    expect(db.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE player_seasons'), [
-      '2026-27',
-      JSON.stringify(ownership),
-    ]);
-    const [sql] = db.query.mock.calls[0];
-    expect(sql).toContain('WHERE existing.season_id = $1');
-    expect(sql).toContain('NOT EXISTS');
-    expect(sql).not.toContain('UPDATE players');
-  });
 });

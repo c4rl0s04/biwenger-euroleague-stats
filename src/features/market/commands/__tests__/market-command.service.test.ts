@@ -30,7 +30,13 @@ describe('Market Command Service', () => {
     repository = {
       clearLocalPlayerOwner: vi.fn().mockResolvedValue(undefined),
       resolveSellerScope: vi.fn().mockResolvedValue({ seasonId: '2026-27', leagueId: '910' }),
-      capturePlayerOwnership: vi.fn().mockResolvedValue({ seasonId: '2026-27', version: '12' }),
+      capturePlayerOwnership: vi.fn().mockResolvedValue({
+        seasonId: '2026-27',
+        leagueId: '910',
+        ownerId: '42',
+        playerId: 888,
+        version: '12',
+      }),
       clearConfirmedPlayerOwner: vi.fn().mockResolvedValue(true),
     };
     service = createMarketCommandService(repository);
@@ -88,6 +94,7 @@ describe('Market Command Service', () => {
         message: 'Jugador procesado en el mercado correctamente',
       });
       expect(repository.clearLocalPlayerOwner).toHaveBeenCalledWith(202, 'user-1');
+      expect(repository.clearConfirmedPlayerOwner).not.toHaveBeenCalled();
     });
 
     it('catches and logs local DB failure on immediateSell without throwing', async () => {
