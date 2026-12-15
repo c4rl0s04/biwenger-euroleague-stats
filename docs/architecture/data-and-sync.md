@@ -103,6 +103,60 @@ mutations under [`src/lib/db/mutations/official`](../../src/lib/db/mutations/off
 XML/API implementation is preserved in the `archive/euroleague-legacy-2025-26` Git tag rather than
 remaining on the active execution path.
 
+## L2 provider reconciliation
+
+**Proposed design** under [ADR-0012](../decisions/0012-biwenger-resource-boundaries.md). The existing clients already handle HTTP. The next extraction concerns decisions currently inside sync, including [player mappings](../../src/lib/sync/modules/euroleague-master-data/mappings.ts) and [match comparison](../../src/lib/sync/modules/match-linking/compare.ts). Preserve the current pipeline until each migration is verified.
+
+```mermaid
+flowchart TD
+    B[Biwenger adapter] --> F[Normalized fantasy observations]
+    E[EuroLeague adapter] --> S[Normalized sporting observations]
+    F --> R[1. Resolve identity and field authority]
+    S --> R
+    K[Scoped mappings and season bindings] --> R
+    R -->|Resolved fields and evidence| C[2. Compare with local projection]
+    R -->|Unresolved or conflicting| U[Preserve affected state and report]
+    F -->|Independent market observation| C
+    L[Saved baseline and versions] --> C
+    C -->|Authorized changes| P[Repository checks guards and writes]
+    C -->|Unchanged or insufficient| N[No write]
+```
+
+Arrows show data dependencies. Sync orchestrates the calls. A repository may supply both reference data and the saved baseline at the start. Reusing an eligible stored schedule or mapping can avoid another network request. An isolated run must verify its persisted prerequisites.
+
+### 1. Resolve identity and field authority
+
+Domain functions receive normalized observations plus the relevant season, league, competition and existing links. They perform no network or database I/O. Return the resolved identity, selected fields, source, scope, coverage and reasons for any unresolved or conflicting evidence. Keep these decisions in memory for the current attempt.
+
+| Subject           | Resolution rule                                                                                                             | Authority and fallback                                                                                                                                       |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Season and teams  | Check the configured fantasy league and sporting season bindings. Resolve fantasy team IDs to sporting team codes in scope. | Reject a mismatched season. Leave a missing team link unresolved.                                                                                            |
+| Player            | Check existing code ownership first. Preserve current team-scoped candidate and uniqueness checks.                          | Biwenger owns fantasy identity and prices. EuroLeague supplies sporting profiles. Never reassign a conflicting code by name.                                 |
+| Game              | Match mapped home and away teams in order. Prefer the expected round when known, then the closest scheduled time.           | EuroLeague owns schedule, status and result. Biwenger owns the fantasy round and game reference. Leave ties unresolved and preserve conflicting saved links. |
+| Player in a game  | Require the player and game links needed by the destination. Keep the two field groups separate.                            | Biwenger reports fantasy points. EuroLeague supplies minutes and sporting stats. Missing participation or points cannot be inferred from the other source.   |
+| Seller and market | Use the scoped Biwenger identity directly.                                                                                  | A personal offer needs no EuroLeague lookup. A selected listing cannot establish a full market day.                                                          |
+
+The [EuroLeague adapter](../../src/lib/api/euroleague/client.ts) covers calendar, standings, season profiles, game reports, metadata, player box scores, events and shots. The [Biwenger boundary](../../src/features/provider/server.ts) and its [compatibility adapter](../../src/lib/api/biwenger-client.js) provide the fantasy observations. Each adapter owns its own authentication, wire formats, validation, timeouts and retry policy.
+
+### 2. Compare and publish
+
+Resource policies compare only authorized fields with the saved projection. Return a scoped proposal with expected versions, an unchanged result, insufficient evidence or a conflict. An unresolved link blocks dependent changes. Independent projections can proceed only when their own coverage and existing pipeline prerequisites allow it. Never interpret a partial response as proof of deletion.
+
+Repositories recheck the mappings and state used to form the proposal inside the write transaction. If a dependency changed, preserve the newer state and require a fresh comparison. Finish all network operations before opening the write transaction. Report outcomes by scope without logging private payloads. Keep [M2.2 deferred](../decisions/0011-defer-departure-protection.md). Version guards cannot prove the freshness of a later provider snapshot.
+
+### L2 verification
+
+Use synthetic observations for decisions and disposable PostgreSQL for publication. These are acceptance cases for future M changes.
+
+| Scenario                                                                  | Expected result                                                                                                                                 |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Same opponent pair twice, postponed game, or equal candidates             | Preserve the round and date ranking. A tie yields no new link. Reversing input order yields the same decision.                                  |
+| Two players share a surname or an existing code belongs to another player | Preserve existing mappings. Report ambiguous candidates or conflicts without attaching stats to a guessed identity.                             |
+| Sporting result changes after fantasy points arrive                       | Update only sporting fields. Applying the same inputs again produces no duplicate writes. Reversing source arrival preserves both field groups. |
+| Shot feed unavailable or fantasy points missing                           | Preserve unknown values. Distinguish an unavailable feed from a valid empty result.                                                             |
+| Mapping changes between comparison and commit                             | Reject the stale dependent write. Recompute from fresh evidence.                                                                                |
+| Sporting provider unavailable during seller recovery                      | The private flow makes zero sporting requests and never repeats the acceptance.                                                                 |
+
 ## Synchronization module boundaries
 
 Each step under `src/lib/sync/modules` follows the same contract. The step's `index.ts` resolves

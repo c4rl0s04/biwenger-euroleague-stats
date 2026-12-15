@@ -21,7 +21,7 @@ status: active
 - [ADR-0009: Shared Biwenger contracts and guarded reconciliation](0009-biwenger-provider-reconciliation.md) — partially superseded by ADR-0011.
 - [ADR-0010: Shared ownership reconciliation and durable departure evidence](0010-ownership-reconciliation.md) — partially superseded by ADR-0011.
 - [ADR-0011: Defer durable departure protection](0011-defer-departure-protection.md) — accepted.
-- [ADR-0012: Biwenger resource boundaries](0012-biwenger-resource-boundaries.md) — proposed.
+- [ADR-0012: Biwenger and EuroLeague reconciliation](0012-biwenger-resource-boundaries.md) — proposed.
 
 Create future decisions from the [ADR template](adr-template.md). ADRs are append-only records:
 supersede an accepted decision with a new ADR instead of rewriting its historical context.
