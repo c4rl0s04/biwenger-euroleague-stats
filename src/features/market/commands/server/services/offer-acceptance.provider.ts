@@ -3,6 +3,7 @@ import 'server-only';
 import {
   readSellerOffer,
   readSellerSquad,
+  verifyBiwengerManager,
   type BiwengerProviderClient,
   type SellerContext,
 } from '@/features/provider/server';
@@ -43,11 +44,51 @@ export async function resolveOfferedPlayer(
   return playerId;
 }
 
-export async function hasPlayerLeftSquad(
-  client: BiwengerProviderClient,
+export async function inspectAcceptance(
+  client: Pick<BiwengerProviderClient, 'query'>,
   context: SellerContext,
-  playerId: number
-) {
-  const players = await readSellerSquad(client, context);
-  return players !== null && !players.some(({ id }) => id === playerId);
+  attempt: { offerId: number; playerId: number; acknowledged: boolean },
+  scopeMatches: () => Promise<boolean>
+): Promise<'unknown' | 'pending' | 'departed'> {
+  const { offerId, playerId, acknowledged } = attempt;
+  const fallback = acknowledged ? 'pending' : 'unknown';
+  const expired = () => Date.now() >= context.deadlineAt;
+  try {
+    if (expired()) return fallback;
+    if (acknowledged) {
+      const players = await readSellerSquad(client, context);
+      if (!players || expired()) return 'pending';
+      if (!players.some((p) => p.id === playerId)) return 'departed';
+    }
+    // One bounded follow-up for a delayed roster or a lost command response.
+    if (
+      expired() ||
+      !(await scopeMatches()) ||
+      expired() ||
+      !(await verifyBiwengerManager(client, context)) ||
+      expired()
+    )
+      return fallback;
+    if (acknowledged) {
+      const players = await readSellerSquad(client, context);
+      return players && !expired() && !players.some((p) => p.id === playerId)
+        ? 'departed'
+        : 'pending';
+    }
+    const account = await readSellerOffer(client, context, offerId);
+    const offer = account?.offer;
+    if (
+      expired() ||
+      !account ||
+      !offer ||
+      offer.status !== 'accepted' ||
+      offer.to.id !== account.actor ||
+      offer.requestedPlayers.length !== 1 ||
+      offer.requestedPlayers[0] !== playerId
+    )
+      return 'unknown';
+    return account.players.some((p) => p.id === playerId) ? 'pending' : 'departed';
+  } catch {
+    return fallback;
+  }
 }

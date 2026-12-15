@@ -10,7 +10,7 @@ const accountMemberships = z.object({
 });
 
 export async function verifyBiwengerManager(
-  client: BiwengerProviderClient,
+  client: Pick<BiwengerProviderClient, 'query'>,
   context: { token: string; leagueId: string; userId: string; deadlineAt?: number }
 ): Promise<boolean> {
   const response: unknown = await client.query(

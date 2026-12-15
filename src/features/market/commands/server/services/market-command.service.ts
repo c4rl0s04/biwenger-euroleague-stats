@@ -32,7 +32,7 @@ import {
   marketCommandRepository,
   type MarketCommandRepository,
 } from '../repositories/market-command.repository';
-import { hasPlayerLeftSquad, resolveOfferedPlayer } from './offer-acceptance.provider';
+import { inspectAcceptance, resolveOfferedPlayer } from './offer-acceptance.provider';
 
 function sanitizeErrorMessage(error: unknown, fallback: string): string {
   if (
@@ -331,15 +331,23 @@ export function createMarketCommandService(
           );
           const snapshot = await repository.capturePlayerOwnership(playerId, userId, scope);
           const evidence = await acceptSellerOffer(client, context, validated.offerId);
-          if (evidence !== 'acknowledged') {
+          if (evidence === 'rejected')
+            throw new BiwengerMutationError('Biwenger rechazó la oferta.');
+          const outcome = await inspectAcceptance(
+            client,
+            { ...context, deadlineAt },
+            { offerId: validated.offerId, playerId, acknowledged: evidence === 'acknowledged' },
+            async () => {
+              const current = await repository.resolveSellerScope();
+              return scope.leagueId === current.leagueId && scope.seasonId === current.seasonId;
+            }
+          );
+          if (outcome === 'unknown')
             throw new BiwengerMutationError(
-              evidence === 'rejected'
-                ? 'Biwenger rechazó la oferta.'
-                : 'No se pudo confirmar la aceptación. Comprueba Biwenger antes de repetirla.'
+              'No se pudo confirmar la aceptación. Comprueba Biwenger antes de repetirla.'
             );
-          }
+          const departed = outcome === 'departed';
           try {
-            const departed = await hasPlayerLeftSquad(client, { ...context, deadlineAt }, playerId);
             if (departed) ownership = 'departed';
             const publication = await publishDeparture(
               {
@@ -347,7 +355,7 @@ export function createMarketCommandService(
                 ownerId: userId,
                 scope,
                 snapshot,
-                acknowledged: evidence === 'acknowledged',
+                acknowledged: true,
                 departed,
               },
               repository.clearConfirmedPlayerOwner

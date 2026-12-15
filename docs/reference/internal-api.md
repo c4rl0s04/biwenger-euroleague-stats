@@ -87,7 +87,11 @@ The pilot uses a 20-second provider budget from the start of service preflight. 
 and the single acceptance attempt share the first 15 seconds. The remaining time is
 available to verify departure. This is an application policy, not a deployment timeout.
 
-An empty, malformed or lost reply cannot confirm acceptance. The error response does not
+After an ambiguous reply or a delayed departure, the same request can recheck membership
+and read the private account once within the remaining budget. A lost reply requires the
+same offer marked accepted for the same seller and single player. Absence alone cannot
+confirm acceptance. If Biwenger omits the offer, the result stays uncertain. Reloading
+does not resume the attempt or resend the command. The error response does not
 prove the command failed to reach Biwenger. Check the account before taking further action.
 An acknowledged acceptance may still return pending ownership, persistence or history.
 Private reads bypass caches. Scheduled imports keep their independent access and retry policy.

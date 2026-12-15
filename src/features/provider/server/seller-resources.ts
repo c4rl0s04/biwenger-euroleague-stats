@@ -39,7 +39,11 @@ export function parseScheduledSquad(payload: unknown) {
   return scheduled.safeParse(payload);
 }
 
-async function readAccount(client: BiwengerProviderClient, context: SellerContext, fields: string) {
+async function readAccount(
+  client: Pick<BiwengerProviderClient, 'query'>,
+  context: SellerContext,
+  fields: string
+) {
   const response = await client.query<unknown>(`/user?fields=${fields}`, {
     context,
     cache: 'no-store',
@@ -59,7 +63,7 @@ async function readAccount(client: BiwengerProviderClient, context: SellerContex
 }
 
 export async function readSellerOffer(
-  client: BiwengerProviderClient,
+  client: Pick<BiwengerProviderClient, 'query'>,
   context: SellerContext,
   offerId: number
 ) {
@@ -72,7 +76,10 @@ export async function readSellerOffer(
   return { actor: result.data.id, players: result.data.players, offer: selected };
 }
 
-export async function readSellerSquad(client: BiwengerProviderClient, context: SellerContext) {
+export async function readSellerSquad(
+  client: Pick<BiwengerProviderClient, 'query'>,
+  context: SellerContext
+) {
   const result = roster.safeParse(await readAccount(client, context, 'id,players(id)'));
   return result.success && String(result.data.id) === context.userId ? result.data.players : null;
 }

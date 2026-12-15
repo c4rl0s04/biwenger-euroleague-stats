@@ -146,3 +146,77 @@ it('reserves the final five seconds for a fresh squad read', async () => {
   expect(deadlines).toHaveBeenLastCalledWith(5000);
   expect(writes()).toHaveLength(1);
 });
+
+it('recovers a lost reply only from the accepted offer in a fresh private account read', async () => {
+  reply = () => {
+    transport.mockImplementation(async (url) =>
+      String(url).includes('/account')
+        ? Response.json({ status: 200, data: { leagues: memberships } })
+        : Response.json({
+            data: {
+              id: 42,
+              players: [],
+              offers: [{ id: 555, to: { id: 42 }, requestedPlayers: [888], status: 'accepted' }],
+            },
+          })
+    );
+    throw new Error('dropped');
+  };
+  const response = await submit();
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    data: {
+      offerId: 555,
+      playerId: 888,
+      ownership: 'departed',
+      persistence: 'updated',
+      history: 'pending',
+    },
+  });
+  expect(writes()).toHaveLength(1);
+  expect(clear).toHaveBeenCalledOnce();
+  expect(transport.mock.calls.at(-1)?.[1]).toMatchObject({ method: 'GET', cache: 'no-store' });
+});
+
+it.each([
+  'absent',
+  'recipient',
+  'player',
+  'unrelated',
+  'duplicate',
+  'wrong account',
+  'league',
+  'season',
+  'late',
+  'incomplete',
+])('keeps lost delivery uncertain on %s', async (kind) => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  reply = () => {
+    if (kind === 'season') scope.mockResolvedValue({ seasonId: 'changed', leagueId: '910' });
+    if (kind === 'league') memberships = [];
+    const offer = {
+      id: kind === 'unrelated' ? 556 : 555,
+      to: { id: kind === 'recipient' ? 43 : 42 },
+      requestedPlayers: [kind === 'player' ? 999 : 888],
+      status: 'accepted',
+    };
+    transport.mockImplementation(async (url) => {
+      if (String(url).includes('/account'))
+        return Response.json({ status: 200, data: { leagues: memberships } });
+      if (kind === 'late') vi.setSystemTime(Date.now() + 30000);
+      return Response.json({
+        data: {
+          id: kind === 'wrong account' ? 43 : 42,
+          players: kind === 'incomplete' ? undefined : [],
+          offers: kind === 'absent' ? [] : kind === 'duplicate' ? [offer, offer] : [offer],
+        },
+      });
+    });
+    throw new Error('dropped');
+  };
+  const response = await submit();
+  expect(response.status).toBe(500);
+  expect(response.headers.get('cache-control')).toContain('no-store');
+  expect(writes()).toHaveLength(1);
+  expect(clear).not.toHaveBeenCalled();
+});

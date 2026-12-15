@@ -236,6 +236,32 @@ describe('Market Command Service', () => {
       });
     });
 
+    it('checks a delayed departure once without recapturing ownership', async () => {
+      query
+        .mockResolvedValueOnce({ data: account })
+        .mockResolvedValueOnce({ data: { id: 42, players: [] } });
+      await expect(service.acceptOffer('42', { offerId: 555 })).resolves.toMatchObject({
+        ownership: 'departed',
+        persistence: 'updated',
+        history: 'pending',
+      });
+      expect(command).toHaveBeenCalledOnce();
+      expect(repository.capturePlayerOwnership).toHaveBeenCalledOnce();
+      expect(repository.clearConfirmedPlayerOwner).toHaveBeenCalledOnce();
+    });
+
+    it('keeps persistence pending after a failed guarded clear', async () => {
+      query.mockResolvedValueOnce({ data: { id: 42, players: [] } });
+      vi.mocked(repository.clearConfirmedPlayerOwner).mockRejectedValueOnce(new Error('read only'));
+      await expect(service.acceptOffer('42', { offerId: 555 })).resolves.toMatchObject({
+        ownership: 'departed',
+        persistence: 'pending',
+        history: 'pending',
+      });
+      expect(command).toHaveBeenCalledOnce();
+      expect(repository.clearConfirmedPlayerOwner).toHaveBeenCalledOnce();
+    });
+
     it('derives the player from the live offer and clears only confirmed seller ownership', async () => {
       query.mockResolvedValueOnce({ data: { id: 42, players: [] } });
       await expect(service.acceptOffer('42', { offerId: 555 })).resolves.toMatchObject({

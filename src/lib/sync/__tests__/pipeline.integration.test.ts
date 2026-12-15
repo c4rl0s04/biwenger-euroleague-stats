@@ -459,7 +459,10 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
           async (id) => expect(id).toBe(season)
         );
         const captureSeller = () => seller.capturePlayerOwnership(nick, managerId, scope);
-        const confirmDeparture = (snapshot: Awaited<ReturnType<typeof captureSeller>>) =>
+        const confirmDeparture = (
+          snapshot: Awaited<ReturnType<typeof captureSeller>>,
+          clear = seller.clearConfirmedPlayerOwner
+        ) =>
           publishDeparture(
             {
               scope,
@@ -469,15 +472,36 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
               acknowledged: true,
               departed: true,
             },
-            seller.clearConfirmedPlayerOwner
+            clear
           );
         const originalOwner = await captureSeller();
+        const session = await local.pool.connect();
+        try {
+          await session.query('BEGIN READ ONLY');
+          const readOnly = createSellerOwnershipRepository(
+            drizzle(session, { schema }),
+            async () => scope,
+            async () => expect(scope.seasonId).toBe(season)
+          );
+          await expect(
+            confirmDeparture(originalOwner, readOnly.clearConfirmedPlayerOwner)
+          ).rejects.toThrow();
+        } finally {
+          await session.query('ROLLBACK');
+          session.release();
+        }
+        expect((await owner()).owner_id).toBe(managerId);
+        expect((await confirmDeparture(null)).status).toBe('insufficient');
         duringRead(async () =>
           expect((await confirmDeparture(originalOwner)).status).toBe('applied')
         );
 
         expect(await runSquads()).toBe(2);
         expect((await owner()).owner_id).toBeNull();
+
+        const cleared = await owner();
+        expect(await confirmDeparture(originalOwner)).toEqual({ status: 'conflict', affected: [] });
+        expect(await owner()).toEqual(cleared);
 
         // A separate full retrieval can confirm reassignment to the original seller.
         vi.mocked(biwengerProviderClient.query).mockClear();
