@@ -24,4 +24,4 @@ None. Preserve the existing seller ownership requirements.
 
 Squad step, ownership repository, guarded transaction and downstream coverage tests. Preserve existing sync statuses and CLI handling.
 
-Track this M change under [issue 207](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/207). Follow [ADR-0009](../../../docs/decisions/0009-biwenger-provider-reconciliation.md) and the [integration brief](../../../docs/architecture/biwenger-provider-brief.md). Implementation requires separate approval.
+Track this M change under [issue 207](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/207). Follow [ADR-0009](../../../../docs/decisions/0009-biwenger-provider-reconciliation.md) and the [integration brief](../../../../docs/architecture/biwenger-provider-brief.md). Implementation requires separate approval.

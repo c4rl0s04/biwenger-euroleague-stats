@@ -14,7 +14,7 @@ Excluded work — new tables, provider commands, automatic buyer inference, chan
 
 1. Capture season eligibility, source league, active membership and all season player keys, nullable owners and row versions in a consistent short read transaction. Use that membership for retrieval. Close the transaction before network calls. Compare assignment values separately from version checks.
 2. Under the existing apply locks, recheck eligibility and the entire original baseline including keys and versions. Perform this check on both changed and unchanged paths. Reject all writes and leave coverage unset on conflict. Never reuse old replies with a refreshed baseline. Test independently using the existing reader.
-3. Discard any rejected snapshot. A separate complete retrieval can assign an unowned player to the former seller or another manager. Local versions detect overlapping writes only. [ADR-0011](../../../docs/decisions/0011-defer-departure-protection.md) accepts the residual risk of an independently stale response and defers durable protection.
+3. Discard any rejected snapshot. A separate complete retrieval can assign an unowned player to the former seller or another manager. Local versions detect overlapping writes only. [ADR-0011](../../../../docs/decisions/0011-defer-departure-protection.md) accepts the residual risk of an independently stale response and defers durable protection.
 
 ## Risks / Trade-offs
 

@@ -22,4 +22,4 @@ None. Preserve the existing seller confirmation and provider contracts.
 
 Squad sync, market acceptance and their repositories. Build on #302 before splitting out its comparison logic. Exclude new storage, changes to immediate sale behavior, other commands and HTTP changes.
 
-Track under [issue 207](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/207). See [proposed ADR-0010](../../../docs/decisions/0010-ownership-reconciliation.md). Planning only.
+Track under [issue 207](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/207). See [proposed ADR-0010](../../../../docs/decisions/0010-ownership-reconciliation.md). Planning only.
