@@ -1,7 +1,12 @@
 import type { ScheduleMatch } from '@/features/schedule/public';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { buildAutoLineup, type AutoAlignPlayer, type AutoAlignMatch } from './auto-lineup';
-import { calculateSquadFormAverage, enrichLineupSquad, rankSwapCandidates } from './squad';
+import {
+  calculateSquadFormAverage,
+  enrichLineupSquad,
+  refreshSquadOffers,
+  rankSwapCandidates,
+} from './squad';
 
 describe('automatic lineup compatibility', () => {
   it('accepts the real Schedule contract, including null dates', () => {
@@ -149,4 +154,13 @@ describe('squad presentation domain rules', () => {
     ]);
     expect(enrichLineupSquad([{ id: 1 }], null)[0].isOnSale).toBe(false);
   });
+});
+
+it('refreshes only private offers and preserves unrelated local squad edits', () => {
+  const squad = [
+    { id: 1, isOnSale: true, listingPrice: 80, offers: [{ id: 5, requestedPlayers: [1] }] },
+  ];
+  expect(refreshSquadOffers(squad, [])).toEqual([{ ...squad[0], offers: [] }]);
+  expect(refreshSquadOffers(squad, [{ id: 6, requestedPlayers: ['1'] }])[0].offers[0].id).toBe(6);
+  expect(squad[0].offers[0].id).toBe(5);
 });
