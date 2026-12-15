@@ -31,7 +31,9 @@ export async function syncBiwengerUsers(
 
   try {
     const payload = await manager.phase('retrieve', getLeague);
-    const members = await manager.phase('prepare', () => prepareMembers(payload));
+    const members = await manager.phase('prepare', () =>
+      prepareMembers(payload, { seasonId, leagueId: manager.context.season?.sourceLeagueId })
+    );
     const counts = { users: members.length };
     if (!db || 'release' in db) throw new Error('User sync requires a pool.');
     const { state, proposal } = await manager.phase('compare', async () => {

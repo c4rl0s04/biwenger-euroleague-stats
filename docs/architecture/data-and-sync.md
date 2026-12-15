@@ -77,6 +77,10 @@ Provider boundaries are explicit:
   those field groups have separate mutations and write ownership so one provider cannot overwrite
   the other provider's data.
 
+Scheduled standings and market readers validate the [Biwenger response envelope](../../src/features/provider/server/scheduled-snapshot.ts) before comparing any rows. An HTTP 200 response can still fail preparation if it declares failure, contains a non-null error, reports a conflicting status or identifies another league or season. The affected step publishes nothing. A failed membership step blocks dependent roster replacement in the same run.
+
+Optional success metadata may be absent. A valid empty sales list can still clear the current market day. This check cannot prove the completeness of a successful subset or protect a later independent run from previously stored incomplete membership.
+
 The current official-data persistence model is:
 
 ```mermaid

@@ -1,3 +1,7 @@
+import {
+  isSuccessfulScheduledSnapshot,
+  type ScheduledSnapshotScope,
+} from '@/features/provider/server';
 import { z } from 'zod';
 import type { MarketListing } from '../../../db/mutations/market-listings';
 
@@ -12,7 +16,9 @@ const sale = z.object({
 
 const marketSnapshot = z.object({ data: z.object({ sales: z.array(sale) }) });
 
-export function prepareMarketListings(raw: unknown) {
+export function prepareMarketListings(raw: unknown, scope: ScheduledSnapshotScope) {
+  if (!isSuccessfulScheduledSnapshot(raw, 'market', scope))
+    throw new Error('Invalid Biwenger market snapshot.');
   const response = marketSnapshot.safeParse(raw);
   if (!response.success) throw new Error('Invalid Biwenger market snapshot.');
 

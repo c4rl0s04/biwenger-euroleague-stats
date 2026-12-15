@@ -39,7 +39,9 @@ export async function syncBiwengerMarket(
   const marketDate = resolveMarketDate();
   manager.log(`Fetching active market listings for market day ${marketDate}`);
   const raw = await manager.phase('retrieve', deps.fetchMarketListings);
-  const listings = await manager.phase('prepare', () => prepareMarketListings(raw));
+  const listings = await manager.phase('prepare', () =>
+    prepareMarketListings(raw, { seasonId, leagueId: manager.context.season?.sourceLeagueId })
+  );
 
   if (listings === null) {
     return {

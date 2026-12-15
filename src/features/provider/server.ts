@@ -49,3 +49,7 @@ export {
   squadEndpoint,
   type SellerContext,
 } from './server/seller-resources';
+export {
+  isSuccessfulScheduledSnapshot,
+  type ScheduledSnapshotScope,
+} from './server/scheduled-snapshot';
