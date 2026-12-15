@@ -1,7 +1,8 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Pool } from 'pg';
 import { inTransaction } from '../transaction';
 import { prepareUserMutations } from './users';
-import { readSeasonOwnership, sameOwnership } from '../../sync/repositories/ownership';
+import { readOwnershipBaseline } from '../../sync/repositories/ownership';
 import type { compareOwnership } from '../../sync/modules/biwenger-squads/compare';
 
 export function applyOwnership(
@@ -12,17 +13,11 @@ export function applyOwnership(
   return inTransaction(db, async (client) => {
     await client.query('LOCK TABLE user_seasons IN SHARE MODE');
     await client.query('LOCK TABLE player_seasons IN SHARE ROW EXCLUSIVE MODE');
-    const writer = prepareUserMutations(client, { seasonId });
-    const memberships = (await writer.getAllUsers()).all();
-    const expectedUsers = proposal.activeUserIds;
-    if (
-      memberships.length !== expectedUsers.size ||
-      memberships.some(({ id }) => !expectedUsers.has(id))
-    )
-      return false;
-    if (!sameOwnership(proposal.expected, await readSeasonOwnership(client, seasonId)))
-      return false;
-    await writer.replaceSeasonOwnership(proposal.ownership);
+    const current = await readOwnershipBaseline(client, seasonId, true);
+    if (!isDeepStrictEqual(current, proposal.expected)) return false;
+    if (proposal.changed) {
+      await prepareUserMutations(client, { seasonId }).replaceSeasonOwnership(proposal.ownership);
+    }
     return true;
   });
 }

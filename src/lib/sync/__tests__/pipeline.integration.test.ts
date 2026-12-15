@@ -427,6 +427,63 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
           expect.anything(),
           expect.objectContaining({ token: undefined, userId: undefined })
         );
+        const runSquads = () =>
+          syncData(['--mode=bootstrap', '--season=' + season, '--step=biwenger-squads']);
+        const owner = async () =>
+          (
+            await local.pool.query(
+              'SELECT owner_id, xmin::text AS version FROM player_seasons WHERE season_id=$1 AND player_id=$2',
+              [season, nick]
+            )
+          ).rows[0];
+        const changeOwner = async (id: string | null) =>
+          local.pool.query(
+            'UPDATE player_seasons SET owner_id=$3 WHERE season_id=$1 AND player_id=$2',
+            [season, nick, id]
+          );
+        const duringRead = (change: () => Promise<unknown>) =>
+          vi.mocked(biwengerProviderClient.query).mockImplementationOnce(async (endpoint) => {
+            expect(endpoint).toBe(endpoints.USER_PLAYERS(managerId));
+            await change();
+            return lookup.get(endpoint) as never;
+          });
+
+        // A separate session commits while the CLI is waiting for its roster.
+        duringRead(() => changeOwner(null));
+        expect(await runSquads()).toBe(2);
+        expect((await owner()).owner_id).toBeNull();
+        await changeOwner(managerId);
+        duringRead(async () => {
+          await changeOwner(null);
+          await changeOwner(managerId);
+        });
+        expect(await runSquads()).toBe(2);
+
+        // A seller holding a stale version cannot clear a later import.
+        const originalSquad = lookup.get(endpoints.USER_PLAYERS(managerId))!;
+        lookup.set(endpoints.USER_PLAYERS(managerId), { data: { players: [{ id: powell }] } });
+        duringRead(async () => {
+          await changeOwner(null);
+          await changeOwner(managerId);
+        });
+        expect(await runSquads()).toBe(2);
+        expect((await owner()).owner_id).toBe(managerId);
+        const beforeImport = await owner();
+        expect(await runSquads()).toBe(0);
+        const afterImport = await owner();
+        expect(afterImport.owner_id).toBeNull();
+        expect(
+          (
+            await local.pool.query(
+              'UPDATE player_seasons SET owner_id=NULL WHERE season_id=$1 AND player_id=$2 AND xmin::text=$3',
+              [season, nick, beforeImport.version]
+            )
+          ).rowCount
+        ).toBe(0);
+        expect(await runSquads()).toBe(0);
+        expect(await owner()).toEqual(afterImport);
+        lookup.set(endpoints.USER_PLAYERS(managerId), originalSquad);
+        await changeOwner(managerId);
         const repair = () =>
           syncData(['--mode=bootstrap', '--season=' + season, '--step=biwenger-tournaments']);
         const cup = (fixtures: unknown[]) =>
