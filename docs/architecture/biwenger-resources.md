@@ -10,6 +10,8 @@ status: active
 
 # Biwenger resource inventory
 
+See the [endpoint inventory](biwenger-endpoints.md) for the expanded call graph, public sources and evidence gaps.
+
 [Roadmap](../consolidation-roadmap.md#stage-5c-biwenger-resource-boundaries) · [Proposed ADR-0012](../decisions/0012-biwenger-resource-boundaries.md)
 
 Initial repository survey at `216dcfb1` on 2026-12-15. These calls appear in application code. Provider support, completeness and unused endpoints require independent evidence. No live requests were made.
