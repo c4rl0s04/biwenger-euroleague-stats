@@ -10,7 +10,7 @@ status: active
 
 # Technical consolidation roadmap
 
-**Next: stage 5C (L2), Biwenger and EuroLeague reconciliation.** The seller pilot shipped in [#307](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/307). Review the [two-stage flow](architecture/data-and-sync.md#l2-provider-reconciliation), [resource inventory](architecture/biwenger-resources.md) and [proposed ADR-0012](decisions/0012-biwenger-resource-boundaries.md) before splitting stage 6 into OpenSpec changes. M2.2 stays deferred under [ADR-0011](decisions/0011-defer-departure-protection.md). See the [handoff checkpoint](#handoff-checkpoint) for the earlier PR review.
+**Next: review M4 before implementation.** [The L2 audit](audits/2026-12-l2-sync.md) and [the two-stage flow](architecture/data-and-sync.md#l2-provider-reconciliation) underpin the [stage 6 proposals](#stage-6-sync-proposals). M3 shipped in [#307](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/307). [ADR-0011](decisions/0011-defer-departure-protection.md) still defers M2.2. See the [handoff checkpoint](#handoff-checkpoint) for the earlier review.
 
 Use [GitHub PRs](https://github.com/c4rl0s04/biwenger-euroleague-stats/pulls) for current diffs, reviews and CI. Keep outstanding work in [GitHub Issues](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues). This note preserves sequencing and decisions. It does not authorize implementation, closure, merging or deployment.
 
@@ -111,7 +111,22 @@ The market and seller work under [issue 207](https://github.com/c4rl0s04/biwenge
 
 **Exit criteria.** Review the authority matrix, single-source exceptions and [acceptance cases](architecture/data-and-sync.md#l2-verification) with the owner. Every in-scope call needs an owner and evidence source. Every write needs an explicit guard and conflict outcome. Unknowns require safe fallbacks.
 
-After agreement, split stage 6 into independent OpenSpec proposals. Candidate slices are match resolution, player identity, guarded publication of linked data and individual market operations. Record prerequisites, compatibility tests and rollback for each. Approve each M before implementation.
+## Stage 6 Sync proposals
+
+[PR 309](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/309), [PR 310](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/310) and [PR 311](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/311) integrated the inventory, architecture proposal and audit. The [planning decisions](decisions/0012-biwenger-resource-boundaries.md#agreed-sync-criteria) settle the conservative fallbacks. They do not prove provider guarantees. Each change below still requires implementation approval.
+
+| Proposal                                                                                                          | Audit             | Start and release conditions                                                                       |
+| ----------------------------------------------------------------------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------- |
+| [M4 · Scheduled snapshot validation](../openspec/changes/reject-failed-sync-snapshots/proposal.md)                | F1 · R1           | First priority. Reproduce rejected standings and sales before patching both readers.               |
+| [M5 · Authority for destructive replacement](../openspec/changes/guard-destructive-snapshot-coverage/proposal.md) | F1 · R2, R11      | After M4. Require scope-specific evidence before removal. Preserve state when coverage is unknown. |
+| [M6 · Deterministic game resolution](../openspec/changes/resolve-fantasy-game-identities/proposal.md)             | F2 · R3, R8       | Independent of M4–M5. Start with the two input permutations.                                       |
+| [M7 · Guarded match linking](../openspec/changes/guard-match-link-publication/proposal.md)                        | F3 · R4, R10      | Can start against current proposals. Verify alongside M6 before releasing the combined path.       |
+| [M8 · Verified board history](../openspec/changes/verify-board-history-coverage/proposal.md)                      | F5 · R6           | Independent. Do not grant history coverage on unverifiable pages.                                  |
+| [M9 · Full-run completion reporting](../openspec/changes/report-incomplete-sync-runs/proposal.md)                 | F4 · R5, R11, R12 | Independent. Release manager, CLI, job and runbook together.                                       |
+| [M10 · Player identity extraction](../openspec/changes/extract-player-identity-decisions/proposal.md)             | R8–R10, R12       | After identity regression gates. Require preview and game parity.                                  |
+| [M11 · Shared market observations](../openspec/changes/share-market-observations/proposal.md)                     | R7, R9, R12       | After M4–M5. Require scheduled and private market parity.                                          |
+
+M4–M7 address the three P1 findings. M8–M9 address P2. M10–M11 are behavior-preserving extractions. Keep the [15-step acceptance matrix](audits/2026-12-l2-sync.md#acceptance-matrix-for-all-15-steps) as a release gate across the series. Broader migration of sales, withdrawals, bids and lineup commands remains separate. No scheduled jobs, schema or production settings change during planning.
 
 ## Handoff checkpoint
 

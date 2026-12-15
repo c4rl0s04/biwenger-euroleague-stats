@@ -32,6 +32,15 @@ Propose these boundaries for [stage 5C](../consolidation-roadmap.md#stage-5c-pro
 
 Sync selects scope, orders dependencies, requests inputs, invokes the two decisions and coordinates publication and diagnostics. It may read persisted prerequisites before matching. Keep transport, matching rules, field precedence, comparison and SQL in their owning modules. See the [flow and verification cases](../architecture/data-and-sync.md#l2-provider-reconciliation).
 
+## Agreed sync criteria
+
+The owner selected these outcomes for the [stage 6 proposals](../consolidation-roadmap.md#stage-6-sync-proposals). Implementation and rollout remain separate decisions.
+
+- An explicit failure invalidates the response even when nested rows look plausible. A destructive replacement requires verified complete coverage for the affected scope. Preserve the previous state when proof is absent. Neither repeated observations nor row counts establish coverage.
+- Keep contradictory kickoff dates unresolved without a documented priority applicable to that field. Preserve existing links and compare the same observations in both orders. Recheck the relevant team mappings and competing claims before publication.
+- Require verified board ordering, stable page progress and a proven terminal boundary for the requested interval. Partial history cannot certify the entire season or authorize opening roster reconstruction.
+- Complete independent work after a required step blocks or conflicts. Report incomplete, annotate CI and propagate exit 2. Expected pending data alone remains nonfatal. Preserve ordinary lock contention 75, hard failure 1 and existing selected repair semantics.
+
 ## Consequences
 
 The market can share listing identity and parsing while a private selection cannot replace a market day. A count cannot prove an individual bid. A board event remains necessary for transfer history. Reuse requires tests for both consumers, including incomplete data, wrong scope, replay and concurrent change.
