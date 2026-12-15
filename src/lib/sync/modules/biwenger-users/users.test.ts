@@ -15,7 +15,16 @@ describe('Biwenger Users Service', () => {
     );
   });
 
+  const standings = [{ id: 10, name: 'Alice' }];
   it.each([
+    { error: { message: 'private error' }, data: { standings } },
+    { status: 400, data: { standings } },
+    { success: false, data: { standings } },
+    { id: 911, data: { id: 910, standings } },
+    { data: { id: 911, standings } },
+    { data: { leagueId: 911, standings } },
+    { seasonId: '2024-25', data: { standings } },
+    { data: { season: { id: '2024-25' }, standings } },
     { data: { standings: [] } },
     { data: {} },
     {
@@ -29,7 +38,7 @@ describe('Biwenger Users Service', () => {
     { data: { standings: [{ id: {}, name: 'Alice' }] } },
   ])('rejects empty or malformed standings before preparing mutations', async (payload) => {
     const manager = {
-      context: { db: null, seasonId: '2025-26' },
+      context: { db: null, seasonId: '2025-26', season: { sourceLeagueId: '910' } },
       phase: async (_phase: string, run: () => unknown) => run(),
       countProposed: vi.fn(),
       countCommitted: vi.fn(),
@@ -59,7 +68,7 @@ describe('Biwenger Users Service', () => {
     };
 
     const manager: any = {
-      context: { db: {}, seasonId: '2025-26' },
+      context: { db: {}, seasonId: '2025-26', season: { sourceLeagueId: '910' } },
       phase: async (_phase: string, run: () => unknown) => run(),
       countProposed: vi.fn(),
       countCommitted: vi.fn(),
@@ -67,6 +76,9 @@ describe('Biwenger Users Service', () => {
     };
 
     const mockFetchLeague = vi.fn().mockResolvedValue({
+      id: 910,
+      leagueId: '910',
+      seasonId: '2025-26',
       data: {
         standings: [
           { id: 10, name: 'Alice', icon: 'avatars/10.png' },

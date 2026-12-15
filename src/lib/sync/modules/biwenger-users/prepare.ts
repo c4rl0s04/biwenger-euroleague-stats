@@ -1,3 +1,7 @@
+import {
+  isSuccessfulScheduledSnapshot,
+  type ScheduledSnapshotScope,
+} from '@/features/provider/server';
 import { z } from 'zod';
 
 const member = z.object({
@@ -11,7 +15,9 @@ const member = z.object({
 
 const leagueStandings = z.object({ data: z.object({ standings: z.array(member).min(1) }) });
 
-export function prepareMembers(payload: unknown) {
+export function prepareMembers(payload: unknown, scope: ScheduledSnapshotScope) {
+  if (!isSuccessfulScheduledSnapshot(payload, 'standings', scope))
+    throw new Error('Biwenger returned empty or invalid league standings.');
   const league = leagueStandings.safeParse(payload);
   if (!league.success) throw new Error('Biwenger returned empty or invalid league standings.');
   const members = league.data.data.standings.map(({ id, name, icon }) => ({

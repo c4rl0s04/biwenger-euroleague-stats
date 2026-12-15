@@ -23,6 +23,7 @@ describe('Biwenger Market Service', () => {
       context: {
         db: { query, connect: async () => ({ query, release: vi.fn() }) },
         seasonId: '2025-26',
+        season: { sourceLeagueId: '910' },
       },
       phase: async (_phase: string, run: () => unknown) => run(),
       countProposed: vi.fn(),
@@ -32,6 +33,13 @@ describe('Biwenger Market Service', () => {
 
     it.each([
       { success: true, status: 200, raw: 'unexpected success body' },
+      { status: 503, data: { sales: [] } },
+      { error: 'private error', data: { sales: [] } },
+      { success: false, data: { sales: [] } },
+      { leagueId: 911, data: { sales: [] } },
+      { data: { league: { id: 911 }, sales: [] } },
+      { seasonId: '2024-25', data: { sales: [] } },
+      { data: { seasonId: '2024-25', sales: [] } },
       { data: {} },
       { data: { sales: null } },
       {
@@ -55,7 +63,11 @@ describe('Biwenger Market Service', () => {
       query.mockReset().mockResolvedValue({ rows: [], rowCount: 0 });
 
       const mockFetch = vi.fn().mockResolvedValue({
-        data: { sales: [] },
+        success: true,
+        status: 200,
+        error: null,
+        leagueId: 910,
+        data: { seasonId: '2025-26', sales: [] },
       });
 
       const result = await syncBiwengerMarket(manager, {
