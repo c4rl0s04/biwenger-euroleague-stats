@@ -478,7 +478,12 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
 
         expect(await runSquads()).toBe(2);
         expect((await owner()).owner_id).toBeNull();
-        await changeOwner(managerId);
+
+        // A separate full retrieval can confirm reassignment to the original seller.
+        vi.mocked(biwengerProviderClient.query).mockClear();
+        expect(await runSquads()).toBe(0);
+        expect(biwengerProviderClient.query).toHaveBeenCalledTimes(1);
+        expect((await owner()).owner_id).toBe(managerId);
         duringRead(async () => {
           await changeOwner(null);
           await changeOwner(managerId);
