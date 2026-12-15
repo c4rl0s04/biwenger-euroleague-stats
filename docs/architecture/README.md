@@ -18,6 +18,7 @@ status: active
 - [Authentication and security](authentication-and-security.md) — page protection, credentials, database access, and API responsibilities.
 - [Biwenger integration brief](biwenger-provider-brief.md) — agreed scope, seller pilot and regression criteria.
 - [Biwenger resource inventory](biwenger-resources.md) — L2 discovery and open questions.
+- [Biwenger endpoint inventory](biwenger-endpoints.md) — call sites, evidence and unresolved capabilities.
 
 See [GitHub Issues](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues) for open work
 and [migration history](../migration/README.md) for rollout evidence.
