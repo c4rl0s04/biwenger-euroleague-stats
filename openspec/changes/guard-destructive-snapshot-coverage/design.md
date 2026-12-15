@@ -10,12 +10,33 @@ Classify coverage for the requested league, season and market day before interpr
 
 ## Decisions
 
-1. Have adapters describe scope and coverage separately from row validity. Accept a documented complete snapshot or verified full traversal for that exact scope. Explicit partial flags, absent proof, a mismatched day or an unresolvable rollover cannot support removal. Repetition and size thresholds are insufficient.
-2. Compare against the baseline. If removal lacks proof, block the entire replacement and withhold downstream certification. For isolated squad repair, require fresh verified membership or trustworthy existing scope evidence. A single stored member is insufficient. Preserve the existing transaction recheck and daily duplicate rules.
+### Scope and evidence
+
+The provider adapter validates the M4 envelope and returns typed observations for the resolved season, league and requesting actor. Reject contradictory scope, restricted views, explicitly partial results and unfinished pagination. Keep the requested manager and trading day where applicable. The reconciliation policy compares those observations with the saved baseline and authorizes only the effects below. Sync orders the reads and publication. Writers recheck the original baseline in the transaction, including on ownership replay. Never hold a transaction open across network calls.
+
+Operational acceptance permits a specific write under the checks below. It does not certify every absence. Stronger evidence means a documented complete source or verified terminal traversal for the exact population and scope. Independent confirmation must explicitly establish the particular departure or empty roster for that identity and season. Another omission, a repeated response, a body flag or a count alone cannot provide it. No independent confirmation source is established by this investigation. Until one is supported, leave those exceptional writes blocked.
+
+### R04 · Active membership
+
+Read `GET /league/{league}?include=all&fields=id,users(id),standings`. Require the echoed league, configured actor in both lists and identical nonempty sets of valid unique manager IDs. Compare sets without relying on order. Accept initial load, unchanged membership, additions and returns when all previously active IDs remain present. Capture sizes separately for R03. Missing size prevents roster certification without invalidating otherwise proven membership.
+
+For each missing active member require independent departure evidence or stronger coverage for the whole active list. One unexplained omission blocks the entire membership proposal, including additions, and withholds dependent certification. After a confirmed departure, use the newly committed active set for a fresh roster comparison. Never clear ownership from the membership decision alone.
+
+### R03 · Ownership
+
+Capture the local ownership baseline before roster retrieval. Use the accepted R04 observation from this run or obtain it afresh for isolated repair. The observed set must equal the active baseline exactly. For each manager require a nonnegative integer `teamSize`, fetch `GET /user/{manager}?fields=id,players`, verify the echoed identity and compare the distinct valid player IDs with that manager's expected size. Reject simultaneous claims by different managers. A nonempty verified roster may change assignments. An empty list requires size zero. If it would erase prior assignments, require additional independent confirmation of the empty team or stronger roster coverage.
+
+After all roster reads, repeat R04 for the same actor and season. Compare the league, exact manager sets and size by manager with the first observation. Any missing evidence or drift withholds the entire ownership publication and fresh opening certification. A concurrent local change yields conflict even on replay. A stable replay may certify ownership without writes. Existing board and price prerequisites still apply to opening rosters.
+
+### R06 · Daily sales
+
+Use scheduled `GET /market` with the scoped league and actor headers. Compare normalized player keys for the resolved season and Madrid trading day. Preserve the existing equivalent-duplicate and conflict rules. Allow inserts and compatible updates when every saved key remains present, including the first load of a day. This does not certify the full market. A known contradiction in seller identity or visibility blocks publication.
+
+If any key disappears, require stronger coverage for all sellers, free players and the exact cycle before replacing that day. Otherwise retain the whole day, including prior prices, and report blocked. A private actor's listings can corroborate that actor alone. A first empty observation over an empty baseline is a no-op. Clearing a nonempty day requires verified complete empty sales. Preserve other days. Keep 05:00 Europe/Madrid as the local storage boundary. Block a read spanning that boundary or an ambiguous cycle. Local time or individual expiry times cannot prove a provider rollover.
 
 ## Risks / Trade-offs
 
-Absence of a completeness guarantee can delay genuine departures. To mitigate this, report which evidence is missing and verify a full replacement with synthetic controls.
+Both membership collections may share a filter. Equal-size player substitutions can pass the checks and the reads are not atomic. These are accepted residual risks for ordinary publication. A real departure, final player sale or removed listing can remain stale while stronger evidence is unavailable. Report the affected resource and missing evidence without exposing private data.
 
 ## Migration Plan
 
@@ -39,13 +60,9 @@ One configured EuroLeague league, one requesting account and one short observati
 - **R03.** All six default projections returned only `players` under `data`. With `fields=id,players`, all six echoed the correct manager ID. Every unique roster count matched its corresponding standings size. Both totals were 88, with zero duplicate or cross-owned players. Manager IDs and sizes remained stable across the roster reads. No roster was empty. These checks detect some omissions and scope errors. They cannot detect an equal-size substitution or prove an atomic snapshot across requests.
 - **R06.** The observed market contained 64 distinct players. All 44 manager listings from three sellers matched retrieved ownership. None of the 20 free listings appeared in any roster. For the requesting actor only, `GET /user/{manager}?fields=id,players,market` exposed 14 listings. Matching `market[].playerID` to `sales[].player` gave 14 matches including price and expiry. Four distinct expiry values occurred across the market. Neither a single expiry nor the local clock identifies the whole cycle. No independent full inventory of free or other managers' listings was available.
 
-### Implications for M5
-
-Use the expanded R04 and R03 projections as candidates for consistency checks. Treat a mismatched league, manager, set or roster size as a reason to withhold replacement. A matching count alone must never authorize clearing ownership. Preserve the existing unknown classification until a resource-specific policy is approved. Test unchanged membership separately from actual departures. Check negative cases with synthetic transport fixtures first, including same-size swaps, missing or hidden rosters, a confirmed zero-size team, a missing seller and an ambiguous market cycle. Observe natural exits, returns and market transitions only when authorized. Never manufacture them. A second account, a season transition and large-league pagination were outside this sample.
-
 ### Verification protocol
 
-1. Replay the ordinary CLI with synthetic HTTP responses and disposable PostgreSQL. The [current positive control](../../../src/lib/sync/modules/biwenger-users/snapshot-coverage.integration.test.ts) injects verified scope. It demonstrates writer behavior only. The [scheduled reader](../../../src/features/provider/server/snapshot-coverage.ts) currently returns the payload alone. Explicit negative signals can veto a replacement. Absence of such signals proves nothing.
+1. Replay the ordinary CLI with synthetic HTTP responses and disposable PostgreSQL. The [current positive control](../../../src/lib/sync/modules/biwenger-users/snapshot-coverage.integration.test.ts) injects verified scope. It demonstrates writer behavior only. At the time of the investigation the [scheduled reader](../../../src/features/provider/server/snapshot-coverage.ts) returned the payload alone. Explicit negative signals can veto a replacement. Absence of such signals proves nothing.
 2. Seek provider documentation or confirmation for each exact resource, competition, visibility and scope. Where authorized, compare read-only observations with independently known states. Record only field names, aggregate counts, equality checks and timing relative to the market cycle. Keep credentials, raw payloads and personal identifiers out of logs and fixtures. Use existing state transitions. Never trigger a sale, departure or roster change for research.
 3. For paginated sources, establish ordering, stable scope across pages, unique identities and a documented terminal condition. Reject missing pages, repeated cursors, contradictory totals or a changing cycle. A repeated list, a matching count or a successful HTTP response alone cannot certify completeness.
 4. If evidence remains insufficient, keep the affected replacement blocked. A separately confirmed individual fact can justify only that fact under an approved policy. Do not enable a whole snapshot from it. Keep #315 in draft until ordinary publication works with the real classification path and negative controls retain prior data.
