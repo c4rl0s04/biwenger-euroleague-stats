@@ -24,4 +24,4 @@ RUN_SYNC_MODULE_DB_TESTS=true SKIP_DB=true npm run test:run -- src/lib/sync/modu
 npm run test:e2e:local -- tests/e2e/lineup-ownership.spec.ts --project=desktop-1440 --project=iphone-13
 ```
 
-Playwright passed three applicable tests. Desktop covered pending and withdrawn offers, including a single submission. iPhone 13 covered lineup analysis. Three opposite-device combinations were skipped by design. All static and consistency checks in 3.1 passed. Full CI remains pending. No live provider operations, schema changes or deployment. Keep release blocked until M2.2 verifies restart protection and compatible writers.
+Playwright passed three applicable tests. Desktop covered pending and withdrawn offers, including a single submission. iPhone 13 covered lineup analysis. Three opposite-device combinations were skipped by design. All static and consistency checks in 3.1 passed. Full CI remains pending. No live provider operations, schema changes or deployment. M2.2 is deferred under ADR-0011. The concurrency guard remains mandatory.

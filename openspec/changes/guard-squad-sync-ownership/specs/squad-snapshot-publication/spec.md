@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Capture the original season state before retrieval and validate it before replacing ownership or certifying coverage. Defer contradictory evidence that cannot be ordered.
+Capture the original season state before retrieval and validate it before replacing ownership or certifying coverage. Allow a new complete retrieval against its own stable baseline.
 
 ## ADDED Requirements
 
@@ -35,16 +35,11 @@ Squad sync reads its ownership baseline after retrieval and certifies unchanged 
 - **WHEN** an import updates the row after the seller captured its version
 - **THEN** the stale seller update cannot clear the new owner.
 
-### Requirement: Freshness across attempts
+### Requirement: Independent retrieval
 
-A contradictory observation SHALL preserve the last confirmed state until newer evidence is established.
+A subsequent sync SHALL capture a new baseline and fetch a new complete roster before publication. It SHALL apply the same concurrency checks without requiring a persistent departure record.
 
-#### Scenario: Lag after restart
+#### Scenario: Reassignment after conflict
 
-- **WHEN** a new request repeats an old seller assignment after a confirmed departure with no comparable revision
-- **THEN** the assignment is not restored and unresolved coverage is not certified.
-
-#### Scenario: Fresh retrieval
-
-- **WHEN** a new complete import has demonstrably newer scoped evidence and passes the baseline guard
-- **THEN** only squad sync may publish the confirmed assignment.
+- **WHEN** a sale interrupts a roster import and an independent complete retrieval later assigns the player to the former seller against a stable baseline
+- **THEN** the first import preserves the departure and the second can publish the assignment without repeating the sale or inferring its history.

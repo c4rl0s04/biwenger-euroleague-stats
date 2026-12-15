@@ -1,5 +1,7 @@
 # Design
 
+> Deferred under ADR-0011. This is a future option, outside the M2 and M3 release gates. Revisit only with evidence of independently stale provider reads and renewed approval.
+
 ## Context
 
 Local versions detect overlap but cannot order remote snapshots. The current payload has no verified comparable per-player revision.

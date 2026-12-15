@@ -23,11 +23,11 @@ Branch `refactor/shared-ownership` includes the concurrency baseline from #302 a
 Commit `62f9a47c` moved full publication and confirmed departures into [ownership](../../src/features/ownership/server.ts).
 Commit `cc936be2` refreshes private offers on preflight validation errors. The market repository
 retains immediate sale. See [ADR-0010](../decisions/0010-ownership-reconciliation.md) and
-[issue 207](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/207) for the M2.2 restart gate.
+[issue 207](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/207) for the original M2.2 plan. [ADR-0011](../decisions/0011-defer-departure-protection.md) defers it.
 
 Focused `npm run test:run` passed 143 tests. `npm run test:e2e:local` passed the three applicable
 lineup checks across iPhone 13 and desktop. Focused ESLint, `npm run typecheck` and
-`npm run architecture:check` passed. Remote CI and durable ordering remain outstanding.
+`npm run architecture:check` passed. Durable ordering is outside the current release gate.
 
 ## Presentation ownership closure — 2026-10-20
 

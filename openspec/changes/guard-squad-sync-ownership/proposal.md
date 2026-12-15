@@ -6,7 +6,7 @@ Squad sync reads its ownership baseline after retrieval and certifies unchanged 
 
 ## What Changes
 
-Capture the original season state before retrieval and validate it before replacing ownership or certifying coverage. Defer contradictory evidence that cannot be ordered.
+Capture the original season state before retrieval and validate it before replacing ownership or certifying coverage. Allow a new complete retrieval against its own stable baseline.
 
 Out of scope — new tables, provider commands, automatic buyer inference, changes to initial squad calculations or wider locking during network calls.
 
@@ -14,7 +14,7 @@ Out of scope — new tables, provider commands, automatic buyer inference, chang
 
 ### New Capabilities
 
-- `squad-snapshot-publication` — Capture the original season state before retrieval and validate it before replacing ownership or certifying coverage. Defer contradictory evidence that cannot be ordered.
+- `squad-snapshot-publication` — Capture the original season state before retrieval and validate it before replacing ownership or certifying coverage. Allow a new complete retrieval against its own stable baseline.
 
 ### Modified Capabilities
 

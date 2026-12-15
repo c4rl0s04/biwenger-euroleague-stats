@@ -17,4 +17,4 @@ Share ownership decisions without broadening write authority. Preserve the exist
 
 ## Risks / Trade-offs
 
-Moving checks may introduce a second writer or bundle server code into clients. Verify import boundaries and remove obsolete paths only after tracing callers. Keep the isolated immediate-sale exception visible. Roll back both adapters together and retain existing guards. No release before restart tests in M2.2.
+Moving checks may introduce a second writer or bundle server code into clients. Verify import boundaries and remove obsolete paths only after tracing callers. Keep the isolated immediate-sale exception visible. Roll back both adapters together and retain existing guards. ADR-0011 defers M2.2 independently of seller recovery.

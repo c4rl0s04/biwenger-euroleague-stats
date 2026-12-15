@@ -35,7 +35,7 @@ Use a synthetic manager A and player P in one writable season.
 | 3     | Reads local ownership for the first time                             |                                                            | Unassigned  |
 | 4     | Compares against that late baseline and can publish its old response |                                                            | A again     |
 
-Originally the squad step read ownership after retrieval and could miss step 2. The [squad step](../../src/lib/sync/modules/biwenger-squads/index.ts) now captures ownership before retrieval. The [publication transaction](../../src/features/ownership/server/repositories/publication.ts) rechecks that snapshot even on replay. A stale response after restart still requires separate protection.
+Originally the squad step read ownership after retrieval and could miss step 2. The [squad step](../../src/lib/sync/modules/biwenger-squads/index.ts) now captures ownership before retrieval. The [publication transaction](../../src/features/ownership/server/repositories/publication.ts) rechecks that snapshot even on replay. An independently retrieved stale response remains an accepted risk under [ADR-0011](../decisions/0011-defer-departure-protection.md).
 
 ## Scope and limits
 
@@ -60,4 +60,4 @@ The [roadmap](../consolidation-roadmap.md) starts with these three independently
 | `guard-squad-sync-ownership`             | Reject stale publication and stale coverage, including unchanged snapshots           | Can be tested independently with the existing squad reader |
 | `recover-seller-offer-outcomes`          | Recover by reading without repeating a sale or inventing history                     | Both preceding contracts verified before pilot rollout     |
 
-Keep the last confirmed state if a later provider response conflicts without evidence of freshness. If that cannot be enforced across restarts without new storage, seek separate approval before rollout. The pilot excludes the immediate-sale shortcut, which currently clears ownership without a separate departure read. Track that migration with the remaining market actions.
+A complete subsequent import may publish after a fresh baseline check. Durable protection is deferred. The pilot excludes the immediate-sale shortcut, which currently clears ownership without a separate departure read. Track that migration with the remaining market actions.

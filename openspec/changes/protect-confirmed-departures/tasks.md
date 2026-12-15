@@ -1,5 +1,7 @@
 # Tasks
 
+> Deferred under ADR-0011. This is a future option, outside the M2 and M3 release gates. Revisit only with evidence of independently stale provider reads and renewed approval.
+
 ## 1. Evidence and approval
 
 - [ ] 1.1 Reproduce stale reassignment after restart with a fresh CLI process, stubbed traffic and disposable PostgreSQL. Contrast a never-owned player and a confirmed departure. Verify whether the actual client exposes stable identity and comparable ordering evidence.
@@ -11,7 +13,7 @@
 - [ ] 2.1 After approval, implement additive storage and rehearse migrations on disposable data. Verify denied public access, scoped uniqueness, isolation and no inferred backfill.
 - [ ] 2.2 Commit the guarded clear and evidence together. Inject failures on both writes, race duplicate confirmations and prove replay cannot clear a later owner.
 - [ ] 2.3 Enforce the guard on full import and replay. Test absence, contradictory assignments, missing storage, unrelated scopes, authorized reacquisition and an older reply after resolution across restarts.
-- [ ] 2.4 Rehearse rollback without deleting evidence. Record pending reasons and conflict counts. Return evidence to M2 tasks 2.3 and 3.1 before M3.
+- [ ] 2.4 Rehearse rollback without deleting evidence. Record pending reasons and conflict counts. Review evidence independently of the completed concurrency work.
 
 ## 3. Verification
 
