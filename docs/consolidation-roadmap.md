@@ -54,9 +54,9 @@ Escalate security, spending and data integrity risks as soon as confirmed. They 
 
 - [M1](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/301) and [its archive](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/303) cover the seller pilot. The [provider](../src/features/provider/server/seller-resources.ts) owns private reads, scheduled squad parsing and the acceptance request. Other market and lineup services still construct commands.
 - [M2 draft](https://github.com/c4rl0s04/biwenger-euroleague-stats/pull/302) covers overlapping writes (3/5 tasks on its branch). A later request can still return an old roster after restart. Keep the draft open and preserve its CLI regression tests.
-- Today the [squad step](../src/lib/sync/modules/biwenger-squads/index.ts) compares rosters and certifies coverage. Its [writer](../src/lib/db/mutations/squads.ts) depends on the sync comparison type. The [seller service](../src/features/market/commands/server/services/market-command.service.ts) separately decides when to clear an owner. Immediate sale uses another clear path. Inventory both before moving any writes.
+- M2.1 routes the [squad step](../src/lib/sync/modules/biwenger-squads/index.ts) and [seller service](../src/features/market/commands/server/services/market-command.service.ts) through [ownership](../src/features/ownership/server.ts). Immediate sale still clears through market. Confirm writer compatibility before enabling M2.2.
 
-### Proposed boundaries
+### Accepted boundaries
 
 ```text
 Scheduled import                         Authenticated seller service
@@ -91,9 +91,9 @@ Scheduled import                         Authenticated seller service
 
 ### Implementation order and exit criteria
 
-Review [proposed ADR-0010](decisions/0010-ownership-reconciliation.md) and the OpenSpec proposals for [M2.1](../openspec/changes/share-ownership-reconciliation/proposal.md) and [M2.2](../openspec/changes/protect-confirmed-departures/proposal.md). Keep the [M2 plan](../openspec/changes/guard-squad-sync-ownership/design.md) and [M3 plan](../openspec/changes/recover-seller-offer-outcomes/design.md) as the current contracts until their revisions are approved.
+See [accepted ADR-0010](decisions/0010-ownership-reconciliation.md) and the OpenSpec proposals for [M2.1](../openspec/changes/share-ownership-reconciliation/proposal.md) and [M2.2](../openspec/changes/protect-confirmed-departures/proposal.md). Keep the [M2 plan](../openspec/changes/guard-squad-sync-ownership/design.md) and [M3 plan](../openspec/changes/recover-seller-offer-outcomes/design.md) as the current contracts until their revisions are approved.
 
-1. **Agree on the decision first.** Review an ADR supplement covering evidence authority, retention, conflicting replies and the immediate-sale exception. Decide whether the provider exposes a comparable scoped revision. Without proof, plan durable protection. Approve the affected OpenSpec changes separately before implementation.
+1. **Architecture accepted.** ADR-0010 covers authority, retention, conflicts and immediate sales. Decide whether the provider exposes a comparable scoped revision. Without proof, plan durable protection. Approve the affected OpenSpec changes separately before implementation.
 2. **M2.1 — shared policy.** Build on the concurrency work in #302. Extract the two publication paths together. Pass the original guard through retrieval and apply. Test identical evidence through sync and seller adapters, rejection of partial rosters, zero writes on stale preflight and zero coverage from private reads. Keep immediate sale behavior isolated until separately verified.
 3. **M2.2 — durable protection.** A nullable owner cannot distinguish a free player from a confirmed departure. Propose a record scoped by league, season, player, seller and operation identity, with confirmation evidence and resolution state. Reuse its correlation identity in M3. Separate attempt outcome from ownership protection. Store no tokens or raw payloads. Obtain separate schema and migration approval, including access controls, retention and rollback.
 4. **Finish M2 before M3.** Test two PostgreSQL sessions in both commit orders, owner changes away and back, failed atomic writes and restart with a stale reply. A contradictory assignment blocks the snapshot until a comparable later revision or explicitly approved resolution proves a subsequent acquisition. Repetition, elapsed time, API version and local row versions cannot establish provider order. Test ordinary free players and legitimate reacquisition. If unresolved, report pending and preserve protection across rollback. Never expire protection solely by age.

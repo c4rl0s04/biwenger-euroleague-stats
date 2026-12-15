@@ -107,8 +107,7 @@ remaining on the active execution path.
 
 Each step under `src/lib/sync/modules` follows the same contract. The step's `index.ts` resolves
 the scope and coordinates the work. `retrieve.ts` loads provider data or inputs for derived
-steps. `prepare.ts` validates the source and computes normalized values in memory. The index
-loads saved projections from `src/lib/sync/repositories` and passes them to the pure
+steps. `prepare.ts` validates the source and computes normalized values in memory. Most steps load saved projections from `src/lib/sync/repositories` and passes them to the pure
 `compare.ts`. `apply.ts` invokes the owning mutations in `src/lib/db/mutations`. The write
 transaction checks the saved state the proposal relies on and reports a conflict when it has
 changed. Provider calls finish before a write transaction opens.
@@ -144,7 +143,7 @@ independent of the numeric sync steps.
   prerequisites already stored in the database.
 - Production schema mutation must never be hidden inside routine sync execution.
 - Sporting totals and Biwenger fantasy points have separate mutations and cannot overwrite one another.
-- Current ownership has a single writer (`biwenger-squads`); board ingestion never infers ownership.
+- Only squad sync replaces complete season ownership. Both squad sync and confirmed seller departure use [ownership](../../src/features/ownership/server.ts) for comparison and guarded publication. Immediate sale retains its separate market writer. Board ingestion never infers ownership.
 
 Follow [database safety](../operations/database-safety.md), [season lifecycle](../operations/season-lifecycle.md),
 and the [data sync runbook](../operations/data-sync.md) before executing commands.

@@ -1,6 +1,6 @@
 ---
 title: 'ADR-0010: Shared ownership reconciliation and durable departure evidence'
-description: Proposed publication authority and restart protection for the seller pilot.
+description: Accepted publication authority and restart protection for the seller pilot.
 audience:
   - maintainer
   - contributor
@@ -11,7 +11,7 @@ status: active
 
 # ADR-0010: Shared ownership reconciliation and durable departure evidence
 
-- **Status:** proposed
+- **Status:** accepted for architecture. Storage, migration and deployment require separate approval.
 - **Date:** 2026-12-15
 - **Supersedes:** none. Supplements [ADR-0009](0009-biwenger-provider-reconciliation.md).
 - **Scope:** [stage 5A](../consolidation-roadmap.md#stage-5a-shared-reconciliation), [issue 207](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/207).
@@ -49,7 +49,7 @@ Build M2.1 on the reviewed concurrency changes in #302. Keep its regression suit
 
 ## Consequences
 
-An unresolved contradiction can block league-wide coverage. Measure conflicts and pending reasons without raw payloads. Test ordinary assignments, legitimate repurchase, stale replay and rollback with disposable data. On rollback pause affected writes and retain evidence. This proposal grants no schema, migration, deployment or provider access approval.
+An unresolved contradiction can block league-wide coverage. Measure conflicts and pending reasons without raw payloads. Test ordinary assignments, legitimate repurchase, stale replay and rollback with disposable data. On rollback pause affected writes and retain evidence. This decision grants no schema, migration, deployment or provider access approval.
 
 ## Alternatives considered
 

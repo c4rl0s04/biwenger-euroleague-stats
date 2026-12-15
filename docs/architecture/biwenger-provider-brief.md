@@ -35,7 +35,7 @@ Use a synthetic manager A and player P in one writable season.
 | 3     | Reads local ownership for the first time                             |                                                            | Unassigned  |
 | 4     | Compares against that late baseline and can publish its old response |                                                            | A again     |
 
-The [squad step](../../src/lib/sync/modules/biwenger-squads/index.ts) reads ownership after retrieval. The [transaction](../../src/lib/db/mutations/squads.ts) checks changes since that read. It cannot detect step 2. This is a risk identified in code, not evidence of production data loss.
+Originally the squad step read ownership after retrieval and could miss step 2. The [squad step](../../src/lib/sync/modules/biwenger-squads/index.ts) now captures ownership before retrieval. The [publication transaction](../../src/features/ownership/server/repositories/publication.ts) rechecks that snapshot even on replay. A stale response after restart still requires separate protection.
 
 ## Scope and limits
 
