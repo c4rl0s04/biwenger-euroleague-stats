@@ -53,3 +53,4 @@ export {
   isSuccessfulScheduledSnapshot,
   type ScheduledSnapshotScope,
 } from './server/scheduled-snapshot';
+export { readScheduledSnapshot, snapshotCoverage } from './server/snapshot-coverage';

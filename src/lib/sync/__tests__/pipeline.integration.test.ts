@@ -1,3 +1,4 @@
+import * as scheduled from '@/features/provider/server';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import * as schema from '../../db/schema';
 import { createSellerOwnershipRepository, publishDeparture } from '@/features/ownership/server';
@@ -196,6 +197,10 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
           },
         ],
       ]);
+      // Simulate an adapter with a documented complete source.
+      vi.spyOn(scheduled, 'readScheduledSnapshot').mockImplementation(
+        async (read, verifiedScope) => ({ payload: await read(), verifiedScope })
+      );
       vi.spyOn(biwengerProviderClient, 'query').mockImplementation(async (endpoint) => {
         if (!lookup.has(endpoint)) throw new Error(`Unexpected fixture endpoint: ${endpoint}`);
         return lookup.get(endpoint) as never;
@@ -445,11 +450,17 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
             [season, nick, id]
           );
         const duringRead = (change: () => Promise<unknown>) =>
-          vi.mocked(biwengerProviderClient.query).mockImplementationOnce(async (endpoint) => {
-            expect(endpoint).toBe(endpoints.USER_PLAYERS(managerId));
-            await change();
-            return lookup.get(endpoint) as never;
-          });
+          vi
+            .mocked(biwengerProviderClient.query)
+            .mockImplementationOnce(async (endpoint) => {
+              expect(endpoint).toBe(endpoints.LEAGUE_STANDINGS(providerLeague));
+              return lookup.get(endpoint) as never;
+            })
+            .mockImplementationOnce(async (endpoint) => {
+              expect(endpoint).toBe(endpoints.USER_PLAYERS(managerId));
+              await change();
+              return lookup.get(endpoint) as never;
+            });
 
         // A separate session commits while the CLI is waiting for its roster.
         const scope = { seasonId: season, leagueId: providerLeague };
@@ -506,7 +517,7 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         // A separate full retrieval can confirm reassignment to the original seller.
         vi.mocked(biwengerProviderClient.query).mockClear();
         expect(await runSquads()).toBe(0);
-        expect(biwengerProviderClient.query).toHaveBeenCalledTimes(1);
+        expect(biwengerProviderClient.query).toHaveBeenCalledTimes(2);
         expect((await owner()).owner_id).toBe(managerId);
         duringRead(async () => {
           await changeOwner(null);

@@ -4,7 +4,7 @@ import { readMembers } from '../../repositories/members';
 import type { SyncManager } from '../../manager';
 import { applyMemberProposal, applyMembers } from './apply';
 import { compareMembers } from './compare';
-import { prepareMembers } from './prepare';
+import { observeStandings } from './prepare';
 import { fetchLeague } from './retrieve';
 
 export interface UsersDependencies {
@@ -30,17 +30,25 @@ export async function syncBiwengerUsers(
   const getLeague = dependencies.fetchLeague || fetchLeague;
 
   try {
-    const payload = await manager.phase('retrieve', getLeague);
-    const members = await manager.phase('prepare', () =>
-      prepareMembers(payload, { seasonId, leagueId: manager.context.season?.sourceLeagueId })
-    );
+    delete manager.context.completeOwnershipSeason;
+    manager.context.membership = null;
+    const { members, coverage, membership } = await observeStandings(manager, seasonId, getLeague);
     const counts = { users: members.length };
     if (!db || 'release' in db) throw new Error('User sync requires a pool.');
     const { state, proposal } = await manager.phase('compare', async () => {
       const state = await (dependencies.readState ?? readMembers)(db as Pool, seasonId);
       return { state, proposal: compareMembers(members, state) };
     });
+    if (coverage === 'incompatible' || (proposal.deactivate && coverage !== 'complete')) {
+      return {
+        status: 'blocked' as const,
+        summary: 'League memberships retained.',
+        reason: 'Unverified standings coverage',
+        counts,
+      };
+    }
     if (!proposal.updates.length && !proposal.deactivate) {
+      manager.context.membership = membership;
       return { status: 'unchanged' as const, summary: 'Biwenger league users unchanged.', counts };
     }
     manager.countProposed('members', proposal.updates.length);
@@ -51,7 +59,10 @@ export async function syncBiwengerUsers(
       await applyMembers(dependencies.prepareMutations(db, { seasonId }), proposal);
       return true;
     });
-    if (applied) manager.countCommitted('membershipSnapshots');
+    if (applied) {
+      manager.context.membership = membership;
+      manager.countCommitted('membershipSnapshots');
+    }
     return {
       status: applied ? ('updated' as const) : ('conflict' as const),
       summary: applied ? 'Biwenger league users synchronized.' : 'League memberships retained.',

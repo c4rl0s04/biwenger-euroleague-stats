@@ -6,5 +6,13 @@ export function compareMarketSnapshot(
   saved: MarketListing[],
   listings: MarketListing[]
 ) {
-  return { marketDate, expected: saved, listings, changed: !sameMarketSnapshot(saved, listings) };
+  const ids = new Set(listings.map((row) => row.player_id));
+  const removesListings = saved.some((row) => !ids.has(row.player_id));
+  return {
+    removesListings,
+    marketDate,
+    expected: saved,
+    listings,
+    changed: !sameMarketSnapshot(saved, listings),
+  };
 }

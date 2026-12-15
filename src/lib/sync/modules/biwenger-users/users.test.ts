@@ -1,3 +1,4 @@
+import * as scheduled from '@/features/provider/server';
 import { describe, expect, it, vi } from 'vitest';
 import { syncBiwengerUsers } from './index';
 
@@ -87,6 +88,13 @@ describe('Biwenger Users Service', () => {
       },
     });
 
+    // Simulate an adapter with a documented complete source.
+    const reader = vi
+      .spyOn(scheduled, 'readScheduledSnapshot')
+      .mockImplementation(async (read, verifiedScope) => ({
+        payload: await read(),
+        verifiedScope,
+      }));
     const result = await syncBiwengerUsers(manager, {
       fetchLeague: mockFetchLeague,
       readState: async () => [
@@ -95,6 +103,7 @@ describe('Biwenger Users Service', () => {
       prepareMutations: () => mockMutations,
     });
 
+    reader.mockRestore();
     expect(mockUpsertUser).toHaveBeenCalledTimes(2);
     expect(mockUpsertUser).toHaveBeenCalledWith({
       id: '10',

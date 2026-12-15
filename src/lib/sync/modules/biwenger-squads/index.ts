@@ -1,3 +1,5 @@
+import { observeStandings, matchesMembership } from '../../standings';
+import { fetchLeague } from '../../../api/biwenger-client';
 import {
   captureOwnership,
   eligibleSeason,
@@ -52,6 +54,26 @@ export async function syncBiwengerSquads(
       reason: 'Missing active season memberships',
       summary: 'No users found; ownership was not changed.',
       counts: { users: 0, playersOwned: 0 },
+    };
+  }
+
+  // Isolated repairs need fresh evidence. A failed membership step must never trigger a retry.
+  const membership =
+    manager.context.membership === undefined
+      ? (await observeStandings(manager, seasonId, fetchLeague)).membership
+      : manager.context.membership;
+  if (
+    !matchesMembership(
+      membership,
+      { seasonId, leagueId: manager.context.season?.sourceLeagueId },
+      users
+    )
+  ) {
+    return {
+      status: 'blocked',
+      reason: 'Unverified active league membership',
+      summary: 'Biwenger ownership retained.',
+      counts: { users: users.length, playersOwned: 0 },
     };
   }
 

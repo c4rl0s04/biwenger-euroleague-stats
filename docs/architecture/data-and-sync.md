@@ -79,7 +79,9 @@ Provider boundaries are explicit:
 
 Scheduled standings and market readers validate the [Biwenger response envelope](../../src/features/provider/server/scheduled-snapshot.ts) before comparing any rows. An HTTP 200 response can still fail preparation if it declares failure, contains a non-null error, reports a conflicting status or identifies another league or season. The affected step publishes nothing. A failed membership step blocks dependent roster replacement in the same run.
 
-Optional success metadata may be absent. A valid empty sales list can still clear the current market day. This check cannot prove the completeness of a successful subset or protect a later independent run from previously stored incomplete membership.
+Optional success metadata may be absent. [Snapshot coverage](../../src/features/provider/server/snapshot-coverage.ts) is a separate decision. Neither scheduled endpoint currently provides a documented completeness guarantee or verified terminal traversal. A successful response, a body flag, a row count or repeated reads cannot establish coverage. Unknown coverage allows additions and updates that retain every saved identity. Any omission blocks the whole replacement. Explicit partial or private observations and market reads spanning 05:00 Madrid are blocked.
+
+Only a trusted reader can attest the exact resource, league, season and, for sales, trading day. Until such evidence exists, departures and market removals (including empty sales) remain pending. Squad publication also remains blocked. It requires the exact verified active set from this run or a fresh verified standings read during isolated repair. Stored users alone cannot certify ownership or new opening rosters. Existing transaction checks and prior opening input hashes still apply.
 
 The current official-data persistence model is:
 

@@ -20,6 +20,8 @@ export interface SyncExecutionContext {
   biwenger?: BiwengerCompetitionSnapshot;
   officialSchedule?: OfficialScheduleGame[];
   fullBoardSeason?: string;
+  // Undefined for isolated repairs, null when a membership read supplied no proof.
+  membership?: { seasonId: string; leagueId: string; ids: string[] } | null;
   completeOwnershipSeason?: string;
 }
 

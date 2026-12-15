@@ -102,6 +102,28 @@ describe('Biwenger Market Service', () => {
       expect(query).not.toHaveBeenCalled();
     });
 
+    it.each(['2026-07-01T02:59:59Z', '2026-11-17T03:59:59Z'])(
+      'retains both days across 05:00 Madrid at %s',
+      async (start) => {
+        query.mockClear();
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+          vi.setSystemTime(new Date(start));
+          expect(
+            await syncBiwengerMarket(manager, {
+              fetchMarketListings: async () => {
+                vi.setSystemTime(new Date(Date.parse(start) + 1000));
+                return { data: { sales: [] } };
+              },
+            })
+          ).toMatchObject({ status: 'blocked' });
+          expect(query).not.toHaveBeenCalled();
+        } finally {
+          vi.useRealTimers();
+        }
+      }
+    );
+
     it('upserts active market listings and deletes stale ones', async () => {
       query.mockReset().mockResolvedValue({ rows: [], rowCount: 0 });
 

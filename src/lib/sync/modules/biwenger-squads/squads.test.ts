@@ -17,6 +17,7 @@ function setup(members = users, saved: { player_id: number; owner_id: string | n
   }));
   const manager = {
     context: {
+      membership: { seasonId: '2025-26', leagueId: '910', ids: members.map((member) => member.id) },
       db: { totalCount: 1, query, connect: async () => ({ query, release: vi.fn() }) },
       seasonId: '2025-26',
       season: { sourceLeagueId: '910' },
@@ -62,6 +63,16 @@ describe('Biwenger Squads Service', () => {
     expect(result.counts).toEqual({ users: 0, playersOwned: 0 });
     expect(query).toHaveBeenLastCalledWith('COMMIT');
     expect(query).toHaveBeenCalledWith(expect.stringContaining('SELECT'), ['2025-26']);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('withholds opening coverage for an unverified single member', async () => {
+    const { manager } = setup([users[0]]);
+    manager.context.membership = null;
+    manager.context.completeOwnershipSeason = '2025-26';
+    const fetch = vi.fn();
+    expect((await syncBiwengerSquads(manager, { fetch })).status).toBe('blocked');
+    expect(manager.context.completeOwnershipSeason).toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
   });
 
