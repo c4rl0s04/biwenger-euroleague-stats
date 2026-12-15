@@ -91,7 +91,7 @@ Scheduled import                         Authenticated seller service
 
 ### Implementation order and exit criteria
 
-These are proposed work boundaries. Keep the [M2 plan](../openspec/changes/guard-squad-sync-ownership/design.md) and [M3 plan](../openspec/changes/recover-seller-offer-outcomes/design.md) as the current contracts until their revisions are approved.
+Review [proposed ADR-0010](decisions/0010-ownership-reconciliation.md) and the OpenSpec proposals for [M2.1](../openspec/changes/share-ownership-reconciliation/proposal.md) and [M2.2](../openspec/changes/protect-confirmed-departures/proposal.md). Keep the [M2 plan](../openspec/changes/guard-squad-sync-ownership/design.md) and [M3 plan](../openspec/changes/recover-seller-offer-outcomes/design.md) as the current contracts until their revisions are approved.
 
 1. **Agree on the decision first.** Review an ADR supplement covering evidence authority, retention, conflicting replies and the immediate-sale exception. Decide whether the provider exposes a comparable scoped revision. Without proof, plan durable protection. Approve the affected OpenSpec changes separately before implementation.
 2. **M2.1 — shared policy.** Build on the concurrency work in #302. Extract the two publication paths together. Pass the original guard through retrieval and apply. Test identical evidence through sync and seller adapters, rejection of partial rosters, zero writes on stale preflight and zero coverage from private reads. Keep immediate sale behavior isolated until separately verified.

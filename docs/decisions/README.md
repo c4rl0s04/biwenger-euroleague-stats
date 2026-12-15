@@ -19,6 +19,7 @@ status: active
 - [ADR-0007: Server-only database access](0007-server-only-database-access.md)
 - [ADR-0008: Semantic theme preferences](0008-semantic-theme-preferences.md)
 - [ADR-0009: Shared Biwenger contracts and guarded reconciliation](0009-biwenger-provider-reconciliation.md) — accepted.
+- [ADR-0010: Shared ownership reconciliation and durable departure evidence](0010-ownership-reconciliation.md) — proposed.
 
 Create future decisions from the [ADR template](adr-template.md). ADRs are append-only records:
 supersede an accepted decision with a new ADR instead of rewriting its historical context.
