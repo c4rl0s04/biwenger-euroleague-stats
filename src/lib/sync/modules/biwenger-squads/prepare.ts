@@ -1,13 +1,9 @@
-import { z } from 'zod';
-
-const squadResponse = z.object({
-  data: z.object({ players: z.array(z.object({ id: z.int32().positive() })) }),
-});
+import { parseScheduledSquad } from '@/features/provider/server';
 
 export function prepareOwnership(received: { userId: string; payload: unknown }[]) {
   const ownership = new Map<number, string>();
   for (const { userId, payload } of received) {
-    const squad = squadResponse.safeParse(payload);
+    const squad = parseScheduledSquad(payload);
     if (!squad.success) throw new Error(`Failed to synchronize squad for user ${userId}.`);
     for (const { id } of squad.data.data.players) {
       const owner = ownership.get(id);

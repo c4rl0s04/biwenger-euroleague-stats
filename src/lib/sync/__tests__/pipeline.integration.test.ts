@@ -418,6 +418,15 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         const poolSpy = vi
           .spyOn(cli, 'createCliPool')
           .mockImplementation(() => createPool({ env: { DATABASE_URL: local.connectionString } }));
+        vi.mocked(biwengerProviderClient.query).mockClear();
+        expect(
+          await syncData(['--mode=bootstrap', '--season=' + season, '--step=biwenger-squads'])
+        ).toBe(0);
+        expect(biwengerProviderClient.query).toHaveBeenCalledWith(
+          endpoints.USER_PLAYERS(managerId),
+          expect.anything(),
+          expect.objectContaining({ token: undefined, userId: undefined })
+        );
         const repair = () =>
           syncData(['--mode=bootstrap', '--season=' + season, '--step=biwenger-tournaments']);
         const cup = (fixtures: unknown[]) =>

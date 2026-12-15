@@ -40,6 +40,7 @@ describe('placeMarketBid command', () => {
   const command = vi.fn();
   const service = createMarketCommandService({
     clearLocalPlayerOwner: vi.fn(),
+    resolveSellerScope: vi.fn(),
     capturePlayerOwnership: vi.fn(),
     clearConfirmedPlayerOwner: vi.fn(),
   });

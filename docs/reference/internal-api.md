@@ -81,6 +81,17 @@ use a 15-second cache while live and a one-hour cache after finalization.
 Market mutation endpoints can change external Biwenger state and require a user-specific provider
 token in addition to normal application authorization.
 
+For `POST /api/market/offers/accept`, the server resolves the active season and its source
+league, then verifies one matching membership and the current seller's pending offer.
+The pilot uses a 20-second provider budget from the start of service preflight. Preflight
+and the single acceptance attempt share the first 15 seconds. The remaining time is
+available to verify departure. This is an application policy, not a deployment timeout.
+
+An empty, malformed or lost reply cannot confirm acceptance. The error response does not
+prove the command failed to reach Biwenger. Check the account before taking further action.
+An acknowledged acceptance may still return pending ownership, persistence or history.
+Private reads bypass caches. Scheduled imports keep their independent access and retry policy.
+
 ## Personal bidding and season predictions
 
 | Methods | Routes                                                  |

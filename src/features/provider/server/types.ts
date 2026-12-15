@@ -1,4 +1,6 @@
 export interface BiwengerRequestContext {
+  /** Absolute deadline shared by all provider calls in this attempt. */
+  deadlineAt?: number;
   token?: string;
   leagueId?: string;
   userId?: string;
@@ -23,6 +25,7 @@ export interface BiwengerQueryOptions {
 }
 
 export interface BiwengerCommandOptions {
+  requireJson?: boolean;
   method: 'POST' | 'PUT' | 'DELETE';
   body?: unknown;
   skipVersionCheck?: boolean;
