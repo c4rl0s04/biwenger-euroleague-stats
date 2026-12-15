@@ -17,7 +17,7 @@ function setup(members = users, saved: { player_id: number; owner_id: string | n
   }));
   const manager = {
     context: {
-      db: { query, connect: async () => ({ query, release: vi.fn() }) },
+      db: { totalCount: 1, query, connect: async () => ({ query, release: vi.fn() }) },
       seasonId: '2025-26',
       season: { sourceLeagueId: '910' },
     },
@@ -78,6 +78,12 @@ describe('Biwenger Squads Service', () => {
     const result = await syncBiwengerSquads(manager, { fetch });
 
     expect(result.counts).toEqual({ users: 2, playersOwned: 2 });
+    const statements = query.mock.calls.filter(([sql]) => sql.includes('UPDATE player_seasons'));
+    expect(statements).toHaveLength(1);
+    const [sql] = statements[0];
+    expect(sql).toContain('WHERE existing.season_id = $1');
+    expect(sql).toContain('NOT EXISTS');
+    expect(sql).not.toContain('UPDATE players');
     expect(query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO player_seasons'), [
       '2025-26',
       JSON.stringify([

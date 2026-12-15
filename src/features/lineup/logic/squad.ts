@@ -58,7 +58,7 @@ export function enrichLineupSquad<T extends SquadIdentity>(
 > {
   const onSaleIds = new Set<string>();
   const listingPrices = new Map<string, number>();
-  const playerOffers = new Map<string, SafeLineupOffer[]>();
+  const playerOffers = indexOffers(data?.offers ?? []);
   const purchaseMap = new Map<string, SafeLineupPlayerOwner>();
   for (const p of data?.players || []) {
     if (p.id && p.owner) purchaseMap.set(String(p.id), p.owner);
@@ -70,21 +70,33 @@ export function enrichLineupSquad<T extends SquadIdentity>(
       if (m.price) listingPrices.set(String(id), m.price);
     }
   }
-  for (const offer of data?.offers || []) {
+  return players.map((p) => ({
+    ...p,
+    isOnSale: onSaleIds.has(String(p.id)) || playerOffers.has(String(p.id)),
+    listingPrice: listingPrices.get(String(p.id)) || null,
+    offers: playerOffers.get(String(p.id)) || [],
+    owner: purchaseMap.get(String(p.id)) || null,
+  }));
+}
+
+function indexOffers(offers: SafeLineupOffer[]) {
+  const playerOffers = new Map<string, SafeLineupOffer[]>();
+  for (const offer of offers) {
     if (Array.isArray(offer.requestedPlayers)) {
       for (const id of offer.requestedPlayers) {
         const pid = String(id);
-        onSaleIds.add(pid);
         if (!playerOffers.has(pid)) playerOffers.set(pid, []);
         playerOffers.get(pid)!.push(offer);
       }
     }
   }
-  return players.map((p) => ({
-    ...p,
-    isOnSale: onSaleIds.has(String(p.id)),
-    listingPrice: listingPrices.get(String(p.id)) || null,
-    offers: playerOffers.get(String(p.id)) || [],
-    owner: purchaseMap.get(String(p.id)) || null,
-  }));
+  return playerOffers;
+}
+
+export function refreshSquadOffers<T extends SquadIdentity & { offers: SafeLineupOffer[] }>(
+  players: T[],
+  offers: SafeLineupOffer[]
+) {
+  const byPlayer = indexOffers(offers);
+  return players.map((player) => ({ ...player, offers: byPlayer.get(String(player.id)) ?? [] }));
 }

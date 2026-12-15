@@ -141,6 +141,7 @@ export default function LineupClient({ userId }) {
         );
       }
     } catch (err) {
+      if (offerActionType === 'accept' && err.status === 400) await workspace.refreshOffers();
       setError(
         offerActionType === 'accept' && (!err.status || err.status >= 500)
           ? 'No se pudo confirmar la aceptación. Comprueba Biwenger antes de repetirla.'

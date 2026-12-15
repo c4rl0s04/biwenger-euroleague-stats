@@ -12,7 +12,7 @@ import { apiClient } from '@/lib/api-client';
 import { ApiError } from '@/lib/api-error';
 import { normalizeLineupConfig, type TacticalLineup } from '../logic/lineup';
 import { lineupFingerprint } from '../logic/draft';
-import { enrichLineupSquad } from '../logic/squad';
+import { enrichLineupSquad, refreshSquadOffers } from '../logic/squad';
 import type { LineupWorkspace } from '../models/workspace';
 
 export function useLineupWorkspace(userId: string | number) {
@@ -124,6 +124,22 @@ export function useLineupWorkspace(userId: string | number) {
     };
   }, [userId, apply, fail, setError]);
 
+  // An offer conflict must not reset an unsaved tactical draft.
+  const offerEpoch = operation.current;
+  const refreshOffers = async () => {
+    if (offerEpoch !== operation.current) return;
+    try {
+      const response = await apiClient.get('/api/users/lineup/workspace', { cache: 'no-store' });
+      const offers: LineupWorkspace['provider']['offers'] | undefined =
+        response.data?.provider?.offers;
+      if (offerEpoch === operation.current && Array.isArray(offers)) {
+        setSquad((current) => refreshSquadOffers(current, offers));
+      }
+    } catch {
+      // Retain the previous view and surface the original validation error.
+    }
+  };
+
   const refresh = async () => {
     if (busy.current || loading) return;
     busy.current = true;
@@ -204,6 +220,7 @@ export function useLineupWorkspace(userId: string | number) {
     dirty,
     save,
     refresh,
+    refreshOffers,
     review,
     applyReview: (keep: boolean) => {
       if (!review) return;

@@ -2,6 +2,8 @@
 
 ## Purpose
 
+> Deferred under ADR-0011. This is a future option, outside the M2 and M3 release gates. Revisit only with evidence of independently stale provider reads and renewed approval.
+
 Preserve confirmed departures when provider reads lag behind a committed sale.
 
 ## ADDED Requirements

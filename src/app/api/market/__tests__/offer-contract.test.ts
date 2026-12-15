@@ -27,7 +27,13 @@ vi.mock('@/features/provider/server/client', async (importOriginal) => {
 vi.mock('@/features/market/commands/server/repositories/market-command.repository', () => ({
   marketCommandRepository: {
     resolveSellerScope: scope,
-    capturePlayerOwnership: async () => ({ seasonId: 'S', version: '12' }),
+    capturePlayerOwnership: async () => ({
+      seasonId: 'S',
+      leagueId: '910',
+      ownerId: '42',
+      playerId: 888,
+      version: '12',
+    }),
     clearConfirmedPlayerOwner: clear,
   },
 }));
