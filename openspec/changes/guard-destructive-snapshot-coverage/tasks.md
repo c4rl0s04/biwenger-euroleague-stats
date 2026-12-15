@@ -22,3 +22,17 @@
 - Operational limitation: until authoritative coverage is documented, real membership departures, listing removals, full roster publication and new opening roster certification remain blocked. Additions and updates without omissions can proceed for otherwise compatible observations. Full-run exit reporting is tracked separately.
 - Rollback: suspend the affected replacements before reverting. Retain the saved projections until an authoritative read is available. No schema migration, production operation or real provider request was performed.
 - All static checks in 3.2 passed, including 1,257 architecture modules, 158 documentation notes and 20 OpenSpec items. Remote CI is pending.
+
+## 4. Establish evidence before rollout
+
+- [x] 4.1 Review R04, R03 and R06 against the client, public sources and existing CLI controls. Record the evidence limits in design.md. The focused investigation passed 71 tests including the disposable PostgreSQL reproduction.
+- [ ] 4.2 Run a normal CLI cycle against disposable PostgreSQL with synthetic responses and no coverage overrides. Demonstrate the current blocked roster step and retained ownership despite matching manager identities.
+- [ ] 4.3 Verify R04 membership scope, departure and return semantics and terminal coverage. Record a source and counterexample for each proposed rule.
+- [ ] 4.4 Verify R03 identity and completeness for own, opponent, restricted and empty rosters. Show that a truncated roster cannot clear a player after R04 passes.
+- [ ] 4.5 Verify R06 seller visibility, pagination and cycle boundaries for the configured league. Compare scheduled and private views, including the actor's own sales and a confirmed empty cycle.
+
+## 5. Restore and verify routine publication
+
+- [ ] 5.1 Implement only substantiated evidence rules per resource. Keep unresolved cases blocked and record which exact evidence is missing.
+- [ ] 5.2 Run the normal CLI, bootstrap and isolated repairs with synthetic HTTP fixtures through production adapters. Check changed and unchanged replay, incomplete input, concurrent changes and opening coverage without mocking the coverage verdict.
+- [ ] 5.3 Repeat the commands in 3.1 and 3.2 plus focused squad and provider tests. Record results, remaining risks and rollback. Keep the draft open if ordinary publication remains blocked.
