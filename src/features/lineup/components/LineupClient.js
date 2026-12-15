@@ -142,11 +142,13 @@ export default function LineupClient({ userId }) {
       }
     } catch (err) {
       if (offerActionType === 'accept' && err.status === 400) await workspace.refreshOffers();
-      setError(
-        offerActionType === 'accept' && (!err.status || err.status >= 500)
-          ? 'No se pudo confirmar la aceptación. Comprueba Biwenger antes de repetirla.'
-          : err.message || 'Error de conexión'
-      );
+      if (offerActionType === 'accept' && (!err.status || err.status >= 500)) {
+        setOfferNotice(
+          'No se pudo confirmar la aceptación. Comprueba Biwenger antes de repetirla.'
+        );
+      } else {
+        setError(err.message || 'Error de conexión');
+      }
     } finally {
       setLoading(false);
       setIsOfferOpen(false);

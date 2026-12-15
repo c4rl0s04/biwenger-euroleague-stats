@@ -39,18 +39,24 @@ test('Lineup analysis renders the same squad as the Managers HTTP contract', asy
   );
 });
 
-for (const stale of [false, true]) {
+for (const scenario of ['pending', 'stale', 'unknown', 'confirmed'] as const) {
+  const confirmed = scenario === 'confirmed';
+  const stale = scenario === 'stale';
+  const unknown = scenario === 'unknown';
   // The shared success fixture rejects the intentional validation response.
-  const offerTest = stale ? rawTest : test;
+  const offerTest = stale || unknown ? rawTest : test;
   offerTest(
-    stale
-      ? 'Desktop Lineup refreshes a withdrawn offer without resending'
-      : 'Desktop Lineup offer table and confirmation preserve financial projections',
+    {
+      unknown: 'Desktop Lineup never resends an uncertain acceptance on reload',
+      stale: 'Desktop Lineup refreshes a withdrawn offer without resending',
+      pending: 'Desktop Lineup offer table and confirmation preserve financial projections',
+      confirmed: 'Desktop Lineup removes a confirmed departure while history is pending',
+    }[scenario],
     async ({ page }, info) => {
       offerTest.skip(!process.env.BIWENGER_E2E_DISPOSABLE, 'Requires synthetic local league.');
       offerTest.skip(info.project.name !== 'desktop-1440', 'Desktop offers composition.');
       const failures: string[] = [];
-      if (stale) {
+      if (stale || unknown) {
         page.on('pageerror', (error) => failures.push(error.message));
         page.on('response', (response) => {
           const path = new URL(response.url()).pathname;
@@ -130,6 +136,11 @@ for (const stale of [false, true]) {
 
       await page.route('**/api/market/offers/accept', (route) => {
         sent++;
+        if (unknown)
+          return route.fulfill({
+            status: 500,
+            json: { success: false, error: 'Error al aceptar la oferta' },
+          });
         if (stale)
           return route.fulfill({ status: 400, json: { success: false, error: 'Oferta caducada' } });
         return route.fulfill({
@@ -137,8 +148,8 @@ for (const stale of [false, true]) {
             success: true,
             data: {
               status: 'completed',
-              ownership: 'pending',
-              persistence: 'pending',
+              ownership: confirmed ? 'departed' : 'pending',
+              persistence: confirmed ? 'updated' : 'pending',
               history: 'pending',
             },
           },
@@ -146,6 +157,19 @@ for (const stale of [false, true]) {
       });
       await row.getByTitle('Aceptar Oferta').click();
       await page.getByRole('button', { name: 'Confirmar Venta' }).click();
+      if (unknown) {
+        await expect(
+          page.getByRole('status').filter({ hasText: 'No se pudo confirmar la aceptación' })
+        ).toBeVisible();
+        await expect(
+          page.getByRole('heading', { name: 'Aceptar Oferta', exact: true })
+        ).toHaveCount(0);
+        expect(failures).toEqual(['500 /api/market/offers/accept']);
+        await page.reload();
+        await expect(page.getByTitle('Vista de Tabla')).toBeVisible();
+        expect(sent).toBe(1);
+        return;
+      }
       if (stale) {
         await expect(page.getByTitle('Aceptar Oferta')).toHaveCount(0);
         await expect(page.getByRole('heading', { name: 'Sin ofertas activas' })).toBeVisible();
@@ -155,7 +179,8 @@ for (const stale of [false, true]) {
       }
       await expect(
         page.getByRole('status').filter({ hasText: 'El historial se actualizará' })
-      ).toContainText('aún no ha confirmado');
+      ).toContainText(confirmed ? 'Salida del jugador confirmada' : 'aún no ha confirmado');
+      if (confirmed) await expect(page.getByTitle('Aceptar Oferta')).toHaveCount(0);
       expect(sent).toBe(1);
     }
   );
