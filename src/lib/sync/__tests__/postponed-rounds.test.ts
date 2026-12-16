@@ -7,7 +7,7 @@ import {
   comparePayments,
   comparePredictions,
 } from '../modules/biwenger-board/compare';
-import { mergeRoundGames } from '../modules/match-linking/prepare';
+import { classifyGames } from '@/lib/competition/public';
 import { reconcileScores } from '../modules/biwenger-fantasy-points/prepare';
 import { prepareLineups } from '../modules/biwenger-lineups/prepare';
 import { reconcileRoundSources } from '../modules/biwenger-lineups/compare';
@@ -26,11 +26,16 @@ describe('Postponed rounds', () => {
     expect(groups[0].sources.map(sourcePriority)).toEqual([0, 1, -1]);
   });
   it('merges shared games once and rejects inconsistent teams', () => {
-    const game = { id: 1, home: { id: 5 } };
-    expect(mergeRoundGames([[game], [game, { id: 2 }]])).toEqual([game, { id: 2 }]);
-    expect(() => mergeRoundGames([[game], [{ id: 1, home: { id: 6 } }]])).toThrow(
-      'Inconsistent teams'
-    );
+    const game = { id: 1, home: { id: 5 }, sourceId: 1 };
+    const scope = { seasonId: '2026-27', roundId: 1 };
+    const alias = { ...game, sourceId: 2 };
+    expect(classifyGames(scope, [alias, game]).games).toMatchObject([
+      { ...scope, id: 1, sourceIds: [1, 2] },
+    ]);
+    expect(classifyGames(scope, [game, { ...alias, home: { id: 6 } }])).toEqual({
+      games: [],
+      unresolved: ['Round 1: conflicting teams for fantasy game 1 (sources 1, 2).'],
+    });
   });
   it.each([false, true])(
     'keeps valid zeroes, skips missing points and rejects ties (reverse=%s)',

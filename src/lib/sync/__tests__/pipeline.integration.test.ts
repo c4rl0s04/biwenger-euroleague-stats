@@ -388,6 +388,46 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         const official = vi
           .spyOn(runtimeFactory, 'createEuroleagueClient')
           .mockReturnValue(euroleague);
+        // groupRounds sorts source IDs, so swap the observations between aliases.
+        const aliases = [round.id, postponed.id].map((id) => endpoints.ROUND_GAMES(id));
+        const original = aliases.map((key) => lookup.get(key));
+        const dates = [10, 15].map((day) => new Date(Date.UTC(2026, 9, day, 18)));
+        const warnings = vi.spyOn((await import('../manager')).SyncManager.prototype, 'warn');
+        getSchedule.mockResolvedValue(
+          dates.map((scheduledAt, i) => ({
+            ...schedule,
+            scheduledAt,
+            gameCode: 21 + i,
+            gameId: 'E2026_' + (21 + i),
+          }))
+        );
+        for (const order of [dates, [...dates].reverse()]) {
+          warnings.mockClear();
+          aliases.forEach((key, i) =>
+            lookup.set(key, {
+              data: { games: [{ ...game, id: 8, date: order[i].getTime() / 1000 }] },
+            })
+          );
+          const exit = await syncData([
+            '--mode=bootstrap',
+            '--season=' + season,
+            '--step=match-linking',
+          ]);
+          expect.soft({ exit, reasons: warnings.mock.calls.flat() }).toEqual({
+            exit: 0,
+            reasons: ['Round 7001: conflicting dates for fantasy game 8 (sources 7001, 7010).'],
+          });
+          expect(
+            (
+              await local.pool.query('SELECT official_game_code FROM matches WHERE season_id=$1', [
+                season,
+              ])
+            ).rows
+          ).toEqual([{ official_game_code: officialGameCode }]);
+        }
+        warnings.mockRestore();
+        aliases.forEach((key, i) => lookup.set(key, original[i]));
+        getSchedule.mockResolvedValue([schedule]);
         const run = vi.spyOn(await import('../run-sync'), 'runSync');
         await local.pool.query(
           'UPDATE player_seasons SET owner_id=NULL WHERE season_id=$1 AND player_id=$2',

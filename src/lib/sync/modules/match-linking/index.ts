@@ -1,4 +1,4 @@
-import { syncBiwengerMatches } from './service';
+import { syncMatchRounds } from './service';
 import type { SyncManager } from '../../manager';
 import { getRoundScheduleState } from '../../repositories/sync-queries';
 import { groupRounds } from '../../rounds';
@@ -10,7 +10,7 @@ export async function run(manager: SyncManager) {
   if (!seasonId) throw new Error('The writable season was not resolved.');
   const snapshot = await manager.getBiwengerCompetition();
   const rounds = groupRounds(snapshot.rounds, (r) => manager.resolveRoundId(r));
-  let processedRounds = 0;
+  const eligible = [];
   let linkedMatches = 0;
   let unresolved = 0;
   let conflicts = 0;
@@ -41,16 +41,17 @@ export async function run(manager: SyncManager) {
 
     manager.log(`Linking ${roundToSync.name}`);
 
-    const result = await syncBiwengerMatches(manager, roundToSync);
+    eligible.push(roundToSync);
+  }
+  for (const result of await syncMatchRounds(manager, eligible)) {
     linkedMatches += result.synced;
     unresolved += result.unresolved;
     conflicts += Number(result.conflict);
-    processedRounds++;
   }
 
   return {
     summary: 'Biwenger rounds linked to the official calendar.',
-    status: !processedRounds
+    status: !eligible.length
       ? ('no_work' as const)
       : conflicts
         ? ('conflict' as const)
@@ -59,6 +60,6 @@ export async function run(manager: SyncManager) {
           : linkedMatches
             ? ('updated' as const)
             : ('unchanged' as const),
-    counts: { rounds: processedRounds, matches: linkedMatches, unresolved, conflicts },
+    counts: { rounds: eligible.length, matches: linkedMatches, unresolved, conflicts },
   };
 }

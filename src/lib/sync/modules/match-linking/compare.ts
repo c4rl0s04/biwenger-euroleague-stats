@@ -1,3 +1,4 @@
+import { resolveOfficialGame } from '@/lib/competition/public';
 import type { BiwengerRoundGame } from '@/features/provider/server';
 import type { OfficialScheduleGame } from '../../../api/euroleague/types';
 import type { MatchMutations } from '../../../db/mutations/matches';
@@ -7,28 +8,6 @@ import type { StoredMatchLink } from '../../repositories/match-links';
 export function roundNumber(name: string): number | null {
   const match = /(?:Jornada|Round)\s+(\d+)/i.exec(name);
   return match ? Number(match[1]) : null;
-}
-
-export function closestOfficialGame<
-  T extends Pick<OfficialScheduleGame, 'roundNumber' | 'scheduledAt'>,
->(candidates: T[], expectedRound: number | null, biwengerDate: number | null): T | null {
-  if (candidates.length === 0) return null;
-  const ranked = candidates
-    .map((game) => ({
-      game,
-      roundPenalty: expectedRound != null && game.roundNumber !== expectedRound ? 1 : 0,
-      distance:
-        biwengerDate && game.scheduledAt
-          ? Math.abs(new Date(game.scheduledAt).getTime() - biwengerDate * 1000)
-          : Number.MAX_SAFE_INTEGER,
-    }))
-    .sort(
-      (left, right) => left.roundPenalty - right.roundPenalty || left.distance - right.distance
-    );
-  const [best, next] = ranked;
-  if (next && best.roundPenalty === next.roundPenalty && best.distance === next.distance)
-    return null;
-  return best.game;
 }
 
 export function proposeMatchLinks(
@@ -52,18 +31,16 @@ export function proposeMatchLinks(
     const awayId = game.away?.id;
     const homeCode = homeId != null ? codeByTeam.get(homeId) : undefined;
     const awayCode = awayId != null ? codeByTeam.get(awayId) : undefined;
-    const candidates = officialGames.filter(
-      (item) => item.homeTeamCode === homeCode && item.awayTeamCode === awayCode
-    );
-    const official = closestOfficialGame(
-      candidates,
+    const { official, reason } = resolveOfficialGame(
+      officialGames,
+      homeCode,
+      awayCode,
       expectedRound,
       typeof game.date === 'number' ? game.date : null
     );
-
     if (!homeId || !awayId || !official) {
       unresolved.push(
-        `Official game not linked for Biwenger game ${game.id} (${homeCode || homeId} vs ${awayCode || awayId})`
+        `${reason} for Biwenger game ${game.id} (${homeCode || homeId} vs ${awayCode || awayId})`
       );
       continue;
     }
@@ -86,10 +63,17 @@ export function proposeMatchLinks(
 
 export function compareMatchLinks(
   candidates: ReturnType<typeof proposeMatchLinks>,
-  expected: StoredMatchLink[]
+  expected: StoredMatchLink[],
+  contested: ReadonlySet<number> = new Set()
 ) {
   const unresolved = [...candidates.unresolved];
   const writes = candidates.writes.filter((row) => {
+    if (row.official_game_code != null && contested.has(row.official_game_code)) {
+      unresolved.push(
+        `Round ${row.round_id}: competing claims for official game ${row.official_game_code}.`
+      );
+      return false;
+    }
     const saved = expected.find(
       (match) =>
         match.round_id === row.round_id &&

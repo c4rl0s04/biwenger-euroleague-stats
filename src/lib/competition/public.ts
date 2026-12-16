@@ -10,3 +10,4 @@ export * from './presentation/format';
 
 export { deriveRoundLifecycle, type RoundLifecycle } from './logic/round-lifecycle';
 export { getManagerTextColor } from './presentation/identity-color';
+export { classifyGames, closestOfficialGame, resolveOfficialGame } from './logic/game-resolution';
