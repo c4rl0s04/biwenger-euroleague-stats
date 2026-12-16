@@ -105,6 +105,17 @@ L2 covers Biwenger and EuroLeague Advanced API. Follow the [proposed flow](archi
 3. For each projection, identify who owns each field, what counts as complete coverage and which versions must remain current. Exercise conflicting updates and replay against disposable PostgreSQL. Preserve separate fantasy and sporting writes.
 4. Check the single-provider path with the private seller pilot and the scheduled and private market consumers. Neither needs a sporting API request.
 
+### Stage 5C EuroLeague library
+
+**Current state.** The [Advanced API client](../src/lib/api/euroleague/client.ts) already handles HTTP, retries, timeouts, metrics and schema validation. Sync and [preflight](../scripts/sync/preflight.ts) still import the client, runtime, types and normalization helpers separately. M6 resolves game identities, M7 guards link publication and M10 extracts player matching. None closes the EuroLeague boundary across all consumers.
+
+**Remaining L2 work.** Keep M6 next. Plan the following changes separately in OpenSpec before implementation. These are roadmap entries pending approval. Both must be verified before closing L2 and starting stage 7. Follow [ADR-0012](decisions/0012-biwenger-resource-boundaries.md) and [audit requirements R7–R9 and R12](audits/2026-12-l2-sync.md).
+
+1. **M12 · EuroLeague server contract.** Reuse the existing client behind one server-only entry point usable from the application and CLI. Inventory and expose all eight typed reads by resource: schedule, standings, season profiles, game reports, metadata, player box scores, play-by-play and shots. Keep paths, credentials, retry limits, wire schemas, phase parsing, normalization and error classification inside the library. Return normalized observations with source, scope, observation time and known or unknown coverage. Preserve optional missing results and keep unknown coverage explicit.
+2. **M13 · Consumer migration and verification.** After M12, migrate [master data](../src/lib/sync/modules/euroleague-master-data/retrieve.ts), [games](../src/lib/sync/modules/euroleague-games/retrieve.ts), [postseason](../src/lib/sync/modules/euroleague-postseason/retrieve.ts), [match linking](../src/lib/sync/modules/match-linking/retrieve.ts), runtime setup and preflight to the contract. Audit repository and writer type imports. Replace dependencies on provider internals with deliberate contracts. Preserve schedule reuse, request budgets, diagnostics and stored evidence. Keep cross-provider identity, field authority and comparisons with saved data in pure domain modules. Sync coordinates reads and writes. Repositories own SQL.
+
+**Exit checks.** Exercise all eight reads with synthetic fixtures outside sync, without Biwenger or a database. Cover timeouts, throttling, malformed responses, permitted missing data, valid empty lists and partial coverage. Enforce import boundaries in architecture tests. Replay bootstrap, routine, isolated repair and preflight with injected transports and disposable PostgreSQL where needed. Compare calls, outcomes, writes and unchanged replay against the baseline. Verify that private Biwenger operations still work without EuroLeague.
+
 ### Stage 5C Biwenger resource boundaries
 
 The market and seller work under [issue 207](https://github.com/c4rl0s04/biwenger-euroleague-stats/issues/207) remains in scope. Keep personal reads transient unless there is a justified local projection. Retain the existing restrictions on paid reads and command recovery.
@@ -127,6 +138,8 @@ The market and seller work under [issue 207](https://github.com/c4rl0s04/biwenge
 | [M11 · Shared market observations](../openspec/changes/share-market-observations/proposal.md)                         | R7, R9, R12       | After M4–M5. Require scheduled and private market parity.                                          |
 
 M4–M7 address the three P1 findings. M8–M9 address P2. M10–M11 are behavior-preserving extractions. Keep the [15-step acceptance matrix](audits/2026-12-l2-sync.md#acceptance-matrix-for-all-15-steps) as a release gate across the series. Broader migration of sales, withdrawals, bids and lineup commands remains separate. No scheduled jobs, schema or production settings change during planning.
+
+The [EuroLeague library work in M12 and M13](#stage-5c-euroleague-library) completes the L2 plan beyond the eight proposals above. Track contract coverage and consumer migration separately from the M6 and M10 identity decisions.
 
 ## Handoff checkpoint
 
