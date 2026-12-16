@@ -1,7 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import * as scheduled from '@/features/provider/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { syncBiwengerUsers } from './index';
 
 describe('Biwenger Users Service', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
   it('throws when seasonId is missing', async () => {
     const manager: any = {
       context: { db: {} },
@@ -58,7 +63,47 @@ describe('Biwenger Users Service', () => {
     expect(prepareMutations).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { ids: [10, 20], actor: '10', accept: true },
+    { ids: [20, 10], actor: '10', accept: true },
+    { ids: [10, 10], actor: '10', accept: false },
+    { ids: [10, 30], actor: '10', accept: false },
+    { ids: [10, 20], actor: '30', accept: false },
+  ])('checks membership before reactivating a manager %o', async ({ ids, actor, accept }) => {
+    vi.stubEnv('BIWENGER_USER_ID', actor);
+    const upsertUser = vi.fn();
+    const manager = {
+      context: { db: {}, seasonId: '2025-26', season: { sourceLeagueId: '910' } },
+      phase: async (_: string, fn: () => unknown) => fn(),
+      log: vi.fn(),
+      countCommitted: vi.fn(),
+      countProposed: vi.fn(),
+    };
+    const result = await syncBiwengerUsers(
+      manager as unknown as Parameters<typeof syncBiwengerUsers>[0],
+      {
+        fetchLeague: async () => ({
+          data: {
+            id: 910,
+            users: ids.map((id) => ({ id })),
+            standings: [...standings, { id: 20, name: 'Bob' }],
+          },
+        }),
+        readState: async () => [
+          { id: '20', status: 'inactive', name: 'Bob', global_name: 'Bob', icon: null },
+        ],
+        prepareMutations: () => ({
+          upsertUser,
+          markSeasonUsersInactiveExcept: vi.fn(),
+        }),
+      }
+    );
+    expect(result.status).toBe(accept ? 'updated' : 'blocked');
+    expect(upsertUser).toHaveBeenCalledTimes(accept ? 2 : 0);
+  });
+
   it('upserts standings users and marks others inactive', async () => {
+    vi.stubEnv('BIWENGER_USER_ID', '10');
     const mockUpsertUser = vi.fn().mockResolvedValue(undefined);
     const mockMarkInactive = vi.fn().mockResolvedValue(undefined);
 
@@ -80,6 +125,8 @@ describe('Biwenger Users Service', () => {
       leagueId: '910',
       seasonId: '2025-26',
       data: {
+        id: 910,
+        users: [{ id: 10 }, { id: 20 }],
         standings: [
           { id: 10, name: 'Alice', icon: 'avatars/10.png' },
           { id: '20', name: 'Bob', icon: null },
@@ -87,6 +134,13 @@ describe('Biwenger Users Service', () => {
       },
     });
 
+    // Simulate an adapter with a documented complete source.
+    const reader = vi
+      .spyOn(scheduled, 'readScheduledSnapshot')
+      .mockImplementation(async (read, verifiedScope) => ({
+        payload: await read(),
+        verifiedScope,
+      }));
     const result = await syncBiwengerUsers(manager, {
       fetchLeague: mockFetchLeague,
       readState: async () => [
@@ -95,6 +149,7 @@ describe('Biwenger Users Service', () => {
       prepareMutations: () => mockMutations,
     });
 
+    reader.mockRestore();
     expect(mockUpsertUser).toHaveBeenCalledTimes(2);
     expect(mockUpsertUser).toHaveBeenCalledWith({
       id: '10',

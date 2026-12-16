@@ -1,7 +1,13 @@
 import { biwengerFetch } from '../../../api/biwenger-client';
-import { squadEndpoint } from '@/features/provider/server';
+import {
+  squadEndpoint,
+  readScheduledSnapshot,
+  type ScheduledObservation,
+  type ScheduledSnapshotScope,
+} from '@/features/provider/server';
 
 export interface BiwengerSquadsDependencies {
+  fetchLeague?: () => Promise<unknown>;
   fetch: (endpoint: string) => Promise<unknown>;
 }
 
@@ -9,14 +15,19 @@ export const defaultSquadsDependencies: BiwengerSquadsDependencies = { fetch: bi
 
 export async function retrieveSquads(
   users: { id: string }[],
-  dependencies: BiwengerSquadsDependencies
+  dependencies: BiwengerSquadsDependencies,
+  scope: ScheduledSnapshotScope
 ) {
-  const squads: { userId: string; payload: unknown }[] = [];
+  const squads: { userId: string; observation: ScheduledObservation }[] = [];
   for (const { id } of users) {
     try {
       squads.push({
         userId: id,
-        payload: await dependencies.fetch(squadEndpoint(id)),
+        observation: await readScheduledSnapshot(() => dependencies.fetch(squadEndpoint(id)), {
+          ...scope,
+          resource: 'squad',
+          managerId: id,
+        }),
       });
     } catch (cause) {
       throw new Error(`Failed to synchronize squad for user ${id}.`, { cause });

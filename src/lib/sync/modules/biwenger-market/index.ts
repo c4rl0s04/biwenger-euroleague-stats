@@ -1,7 +1,8 @@
+import { readScheduledSnapshot, snapshotCoverage } from '@/features/provider/server';
 import type { Pool } from 'pg';
 import { readMarketSnapshot } from '../../repositories/market-listings';
 import { applyMarketProposal } from './apply';
-import { compareMarketSnapshot } from './compare';
+import { compareMarketSnapshot, hasSellerConflict } from './compare';
 import { prepareMarketListings } from './prepare';
 import { fetchMarketListings, resolveMarketDate } from './retrieve';
 export { resolveMarketDate } from './retrieve';
@@ -17,7 +18,7 @@ const defaultDependencies: BiwengerMarketDependencies = {
 
 export interface BiwengerMarketSyncResult {
   summary: string;
-  status: 'updated' | 'unchanged' | 'conflict';
+  status: 'blocked' | 'updated' | 'unchanged' | 'conflict';
   reason?: string;
   counts: {
     listings: number;
@@ -38,9 +39,18 @@ export async function syncBiwengerMarket(
 
   const marketDate = resolveMarketDate();
   manager.log(`Fetching active market listings for market day ${marketDate}`);
-  const raw = await manager.phase('retrieve', deps.fetchMarketListings);
+  const request = {
+    resource: 'market' as const,
+    marketDate,
+    seasonId,
+    leagueId: manager.context.season?.sourceLeagueId,
+  };
+  const observation = await manager.phase('retrieve', () =>
+    readScheduledSnapshot(deps.fetchMarketListings, request)
+  );
+  const crossedDay = resolveMarketDate() !== marketDate;
   const listings = await manager.phase('prepare', () =>
-    prepareMarketListings(raw, { seasonId, leagueId: manager.context.season?.sourceLeagueId })
+    prepareMarketListings(observation.payload, request)
   );
 
   if (listings === null) {
@@ -51,12 +61,40 @@ export async function syncBiwengerMarket(
       counts: { listings: 0, skipped: 1 },
     };
   }
+  const counts = { listings: listings.length, skipped: 0 };
+  const coverage = snapshotCoverage(observation, request);
+  if (crossedDay || coverage === 'incompatible')
+    return {
+      status: 'blocked',
+      reason: crossedDay ? 'Market day changed during retrieval' : 'Incompatible market scope',
+      summary: 'Biwenger market snapshot retained.',
+      counts,
+    };
+  const { verifiedOwners, completeOwnershipSeason } = manager.context;
+  if (
+    completeOwnershipSeason === seasonId &&
+    verifiedOwners &&
+    hasSellerConflict(listings, verifiedOwners)
+  ) {
+    return {
+      status: 'blocked',
+      reason: 'Seller differs from current roster evidence',
+      summary: 'Biwenger market snapshot retained.',
+      counts,
+    };
+  }
   const proposal = await manager.phase('compare', async () => {
     const saved = await readMarketSnapshot(db as Pool, seasonId, marketDate);
     return compareMarketSnapshot(marketDate, saved, listings);
   });
+  if (proposal.removesListings && coverage !== 'complete')
+    return {
+      status: 'blocked',
+      reason: 'Unverified sales coverage',
+      summary: 'Biwenger market snapshot retained.',
+      counts,
+    };
   manager.countProposed('marketSnapshots', proposal.changed ? 1 : 0);
-  const counts = { listings: listings.length, skipped: 0 };
   if (!proposal.changed) {
     return { status: 'unchanged', summary: 'Biwenger market snapshot unchanged.', counts };
   }

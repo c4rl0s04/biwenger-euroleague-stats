@@ -17,7 +17,7 @@ const id = z
 const player = z.object({ id: id.pipe(z.int32().positive()) });
 const squad = z.object({ players: z.array(player) });
 const scheduled = z.object({
-  data: squad,
+  data: squad.extend({ id: id.optional() }),
   success: z.literal(true).optional(),
   status: z.literal(200).optional(),
   error: z.null().optional(),

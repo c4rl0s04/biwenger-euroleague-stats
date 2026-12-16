@@ -1,3 +1,5 @@
+import { observeStandings, matchesMembership, unchangedMembership } from '../../standings';
+import { fetchLeague } from '../../../api/biwenger-client';
 import {
   captureOwnership,
   eligibleSeason,
@@ -34,6 +36,7 @@ export async function syncBiwengerSquads(
   manager.log('Syncing squads and ownership');
 
   delete manager.context.completeOwnershipSeason;
+  delete manager.context.verifiedOwners;
   const baseline = await manager.phase('compare', () => captureOwnership(db, seasonId));
   const { users } = baseline;
   if (!eligibleSeason(baseline, manager.context.season?.sourceLeagueId)) {
@@ -55,8 +58,32 @@ export async function syncBiwengerSquads(
     };
   }
 
-  const received = await manager.phase('retrieve', () => retrieveSquads(users, dependencies));
-  const squads = await manager.phase('prepare', () => prepareOwnership(received));
+  // Isolated repairs need fresh evidence. A failed membership step must never trigger a retry.
+  const readLeague = dependencies.fetchLeague ?? fetchLeague;
+  const scope = { seasonId, leagueId: manager.context.season?.sourceLeagueId };
+  const membership =
+    manager.context.membership === undefined
+      ? (await observeStandings(manager, seasonId, readLeague)).membership
+      : manager.context.membership;
+  const blocked = (reason: string): BiwengerSquadsSyncResult => ({
+    status: 'blocked',
+    reason,
+    summary: 'Biwenger ownership retained.',
+    counts: { users: users.length, playersOwned: 0 },
+  });
+  if (!matchesMembership(membership, scope, users))
+    return blocked('Unverified active membership or missing team size');
+  const received = await manager.phase('retrieve', () =>
+    retrieveSquads(users, dependencies, scope)
+  );
+  const prepared = await manager.phase('prepare', () =>
+    prepareOwnership(received, membership, baseline.players)
+  );
+  if (!prepared.squads) return blocked(prepared.reason);
+  const { squads } = prepared;
+  const final = await observeStandings(manager, seasonId, readLeague);
+  if (!unchangedMembership(membership, final.membership))
+    return blocked('Membership or team sizes changed during retrieval');
   const proposal = await manager.phase('compare', async () => compareOwnership(baseline, squads));
   if (!proposal) throw new Error('Incomplete squad coverage.');
   manager.countProposed('ownershipSnapshots', proposal.affected.length ? 1 : 0);
@@ -64,6 +91,9 @@ export async function syncBiwengerSquads(
   const result = await manager.phase('apply', () => publishRoster(db, proposal));
   if (result.status === 'applied' || result.status === 'unchanged') {
     manager.context.completeOwnershipSeason = seasonId;
+    manager.context.verifiedOwners = new Map(
+      proposal.ownership.map((row) => [row.player_id, row.owner_id])
+    );
     if (result.status === 'unchanged')
       return { status: 'unchanged', summary: 'Current Biwenger ownership verified.', counts };
     manager.countCommitted('ownershipSnapshots');

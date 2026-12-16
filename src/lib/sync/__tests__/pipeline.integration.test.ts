@@ -125,7 +125,13 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         ],
         [
           endpoints.LEAGUE_STANDINGS(providerLeague),
-          { data: { standings: [{ id: managerId, name: 'Manager' }] } },
+          {
+            data: {
+              id: providerLeague,
+              users: [{ id: managerId }],
+              standings: [{ id: managerId, name: 'Manager', teamSize: 2 }],
+            },
+          },
         ],
         [
           endpoints.ROUND_LEAGUE(round.id),
@@ -149,7 +155,10 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
             },
           },
         ],
-        [endpoints.USER_PLAYERS(managerId), { data: { players: [{ id: nick }, { id: powell }] } }],
+        [
+          endpoints.USER_PLAYERS(managerId),
+          { data: { id: managerId, players: [{ id: nick }, { id: powell }] } },
+        ],
         [
           endpoints.LEAGUE_BOARD(providerLeague, 0, 50),
           {
@@ -182,7 +191,7 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         ],
         [
           endpoints.MARKET(providerLeague),
-          { data: { sales: [{ player: { id: nick }, price: 2500000 }] } },
+          { data: { sales: [{ player: { id: nick }, user: { id: managerId }, price: 2500000 }] } },
         ],
         [
           '/tournaments/41',
@@ -368,8 +377,42 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         status: 'unchanged',
         counts: { finances: 0, pools: 0 },
       });
+      {
+        const { syncData } = await import('../index');
+        const cli = await import('../../db/cli');
+        const runtimeFactory = await import('../../api/euroleague/runtime');
+        const createPool = cli.createCliPool;
+        const poolSpy = vi
+          .spyOn(cli, 'createCliPool')
+          .mockImplementation(() => createPool({ env: { DATABASE_URL: local.connectionString } }));
+        const official = vi
+          .spyOn(runtimeFactory, 'createEuroleagueClient')
+          .mockReturnValue(euroleague);
+        const run = vi.spyOn(await import('../run-sync'), 'runSync');
+        await local.pool.query(
+          'UPDATE player_seasons SET owner_id=NULL WHERE season_id=$1 AND player_id=$2',
+          [season, nick]
+        );
+        expect(await syncData(['--mode=routine', '--season=' + season])).toBe(0);
+        const cycle: Awaited<ReturnType<typeof runSync>> = await run.mock.results[0].value;
+        const stored = (
+          await local.pool.query(
+            'SELECT owner_id FROM player_seasons WHERE season_id=$1 AND player_id=$2',
+            [season, nick]
+          )
+        ).rows[0];
+        expect({
+          step: cycle.steps.find((step) => step.stepId === 'biwenger-squads')?.status,
+          owner: stored.owner_id,
+        }).toEqual({ step: 'updated', owner: managerId });
+        run.mockRestore();
+        official.mockRestore();
+        poolSpy.mockRestore();
+      }
       const routine = await runSync({ mode: 'routine', season }, runtime);
       expect(routine.status).toBe('completed');
+      for (const id of ['biwenger-users', 'biwenger-squads', 'biwenger-market'])
+        expect(routine.steps.find((step) => step.stepId === id)?.status).toBe('unchanged');
       expect(
         routine.steps.find(({ stepId }) => stepId === 'biwenger-fantasy-points')
       ).toMatchObject({
@@ -445,11 +488,17 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
             [season, nick, id]
           );
         const duringRead = (change: () => Promise<unknown>) =>
-          vi.mocked(biwengerProviderClient.query).mockImplementationOnce(async (endpoint) => {
-            expect(endpoint).toBe(endpoints.USER_PLAYERS(managerId));
-            await change();
-            return lookup.get(endpoint) as never;
-          });
+          vi
+            .mocked(biwengerProviderClient.query)
+            .mockImplementationOnce(async (endpoint) => {
+              expect(endpoint).toBe(endpoints.LEAGUE_STANDINGS(providerLeague));
+              return lookup.get(endpoint) as never;
+            })
+            .mockImplementationOnce(async (endpoint) => {
+              expect(endpoint).toBe(endpoints.USER_PLAYERS(managerId));
+              await change();
+              return lookup.get(endpoint) as never;
+            });
 
         // A separate session commits while the CLI is waiting for its roster.
         const scope = { seasonId: season, leagueId: providerLeague };
@@ -506,7 +555,7 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         // A separate full retrieval can confirm reassignment to the original seller.
         vi.mocked(biwengerProviderClient.query).mockClear();
         expect(await runSquads()).toBe(0);
-        expect(biwengerProviderClient.query).toHaveBeenCalledTimes(1);
+        expect(biwengerProviderClient.query).toHaveBeenCalledTimes(3);
         expect((await owner()).owner_id).toBe(managerId);
         duringRead(async () => {
           await changeOwner(null);
@@ -515,8 +564,18 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         expect(await runSquads()).toBe(2);
 
         // A seller holding a stale version cannot clear a later import.
+        const originalLeague = lookup.get(endpoints.LEAGUE_STANDINGS(providerLeague))!;
+        lookup.set(endpoints.LEAGUE_STANDINGS(providerLeague), {
+          data: {
+            id: providerLeague,
+            users: [{ id: managerId }],
+            standings: [{ id: managerId, name: 'Manager', teamSize: 1 }],
+          },
+        });
         const originalSquad = lookup.get(endpoints.USER_PLAYERS(managerId))!;
-        lookup.set(endpoints.USER_PLAYERS(managerId), { data: { players: [{ id: powell }] } });
+        lookup.set(endpoints.USER_PLAYERS(managerId), {
+          data: { id: managerId, players: [{ id: powell }] },
+        });
         duringRead(async () => {
           await changeOwner(null);
           await changeOwner(managerId);
@@ -531,6 +590,7 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         expect(await runSquads()).toBe(0);
         expect(await owner()).toEqual(afterImport);
         lookup.set(endpoints.USER_PLAYERS(managerId), originalSquad);
+        lookup.set(endpoints.LEAGUE_STANDINGS(providerLeague), originalLeague);
         await changeOwner(managerId);
         const repair = () =>
           syncData(['--mode=bootstrap', '--season=' + season, '--step=biwenger-tournaments']);
@@ -676,9 +736,14 @@ describe.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         );
         const beforeMarket = await listings();
         expect(beforeMarket.length).toBeGreaterThan(0);
+        lookup.set(endpoints.MARKET(providerLeague), {
+          data: { sales: [{ player: powell, price: 10 }] },
+        });
+        expect(await repair()).toBe(2);
+        expect(await listings()).toEqual(beforeMarket);
         const sales = [
-          { player: nick, price: 1 },
-          { player: nick, price: 2 },
+          { player: nick, user: { id: managerId }, price: 1 },
+          { player: nick, user: { id: managerId }, price: 2 },
         ];
         for (const rows of [sales, [...sales].reverse()]) {
           lookup.set(endpoints.MARKET(providerLeague), { data: { sales: rows } });
