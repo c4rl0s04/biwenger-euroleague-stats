@@ -10,7 +10,10 @@ import { fetchLeague } from './retrieve';
 export interface UsersDependencies {
   fetchLeague?: () => Promise<unknown>;
   readState?: typeof readMembers;
-  prepareMutations?: (db: unknown, options: { seasonId: string }) => UserMutations;
+  prepareMutations?: (
+    db: unknown,
+    options: { seasonId: string }
+  ) => Pick<UserMutations, 'upsertUser' | 'markSeasonUsersInactiveExcept'>;
 }
 
 /**
@@ -31,6 +34,7 @@ export async function syncBiwengerUsers(
 
   try {
     delete manager.context.completeOwnershipSeason;
+    delete manager.context.verifiedOwners;
     manager.context.membership = null;
     const { members, coverage, membership } = await observeStandings(manager, seasonId, getLeague);
     const counts = { users: members.length };
@@ -39,11 +43,13 @@ export async function syncBiwengerUsers(
       const state = await (dependencies.readState ?? readMembers)(db as Pool, seasonId);
       return { state, proposal: compareMembers(members, state) };
     });
-    if (coverage === 'incompatible' || (proposal.deactivate && coverage !== 'complete')) {
+    if (!membership || (proposal.deactivate && coverage !== 'complete')) {
       return {
         status: 'blocked' as const,
         summary: 'League memberships retained.',
-        reason: 'Unverified standings coverage',
+        reason: !membership
+          ? 'Unverified league participants or actor'
+          : 'Unconfirmed active member departure',
         counts,
       };
     }

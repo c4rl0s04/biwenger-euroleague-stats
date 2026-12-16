@@ -23,7 +23,7 @@ export interface ScheduledSnapshotScope {
 
 export function isSuccessfulScheduledSnapshot(
   payload: unknown,
-  resource: 'standings' | 'market',
+  resource: 'standings' | 'market' | 'squad',
   scope: ScheduledSnapshotScope
 ): boolean {
   const result = envelope.safeParse(payload);

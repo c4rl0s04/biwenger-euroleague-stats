@@ -2,7 +2,7 @@ import { readScheduledSnapshot, snapshotCoverage } from '@/features/provider/ser
 import type { Pool } from 'pg';
 import { readMarketSnapshot } from '../../repositories/market-listings';
 import { applyMarketProposal } from './apply';
-import { compareMarketSnapshot } from './compare';
+import { compareMarketSnapshot, hasSellerConflict } from './compare';
 import { prepareMarketListings } from './prepare';
 import { fetchMarketListings, resolveMarketDate } from './retrieve';
 export { resolveMarketDate } from './retrieve';
@@ -70,6 +70,19 @@ export async function syncBiwengerMarket(
       summary: 'Biwenger market snapshot retained.',
       counts,
     };
+  const { verifiedOwners, completeOwnershipSeason } = manager.context;
+  if (
+    completeOwnershipSeason === seasonId &&
+    verifiedOwners &&
+    hasSellerConflict(listings, verifiedOwners)
+  ) {
+    return {
+      status: 'blocked',
+      reason: 'Seller differs from current roster evidence',
+      summary: 'Biwenger market snapshot retained.',
+      counts,
+    };
+  }
   const proposal = await manager.phase('compare', async () => {
     const saved = await readMarketSnapshot(db as Pool, seasonId, marketDate);
     return compareMarketSnapshot(marketDate, saved, listings);

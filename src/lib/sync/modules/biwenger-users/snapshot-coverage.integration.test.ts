@@ -33,8 +33,8 @@ it.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
         createPool({ env: { DATABASE_URL: local.connectionString } })
       );
       const members = [
-        { id: 1, name: 'A' },
-        { id: 2, name: 'B' },
+        { id: 1, name: 'A', teamSize: 0 },
+        { id: 2, name: 'B', teamSize: 1 },
       ];
       let success = true;
       let truncated = false;
@@ -42,13 +42,25 @@ it.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
       const provider = createBiwengerProviderClient({
         defaultDelayRange: [0, 0],
         fetchFn: async (url) => {
-          const path = new URL(String(url)).pathname;
+          const { pathname: path, searchParams } = new URL(String(url));
+          if (
+            path.endsWith('/league/910') &&
+            (searchParams.get('fields') !== 'id,users(id),standings' ||
+              searchParams.get('include') !== 'all')
+          )
+            throw new Error('Missing membership projection');
+          if (path.includes('/user/') && searchParams.get('fields') !== 'id,players')
+            throw new Error('Missing identity projection');
           if (path.endsWith('/account')) return Response.json({ data: { version: '1' } });
           if (path.endsWith('/league/910'))
             return Response.json({
               success,
               detail: 'private-fixture',
-              data: { standings: success && !truncated ? members : members.slice(0, 1) },
+              data: {
+                id: 910,
+                users: truncated ? [{ id: 1 }] : [{ id: 2 }, { id: 1 }],
+                standings: success && !truncated ? members : members.slice(0, 1),
+              },
             });
           if (path.endsWith('/market'))
             return Response.json({
@@ -56,7 +68,7 @@ it.runIf(process.env.RUN_SYNC_MODULE_DB_TESTS === 'true')(
               private: privateMarket,
               data: { sales: success && !truncated ? [{ player: 88, price: 100 }] : [] },
             });
-          if (path.includes('/user/')) return Response.json({ data: { players: [] } });
+          if (path.includes('/user/')) return Response.json({ data: { id: 1, players: [] } });
           throw new Error('Unexpected request');
         },
       });

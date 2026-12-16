@@ -1,1 +1,1 @@
-export { observeStandings, prepareMembers } from '../../standings';
+export { observeStandings } from '../../standings';

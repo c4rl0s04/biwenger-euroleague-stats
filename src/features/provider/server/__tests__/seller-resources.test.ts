@@ -36,7 +36,7 @@ it('keeps private and scheduled identities separate when requests interleave', a
   ]);
   expect(a).toEqual([{ id: 888 }]);
   expect(b).toEqual(a);
-  expect(parseScheduledSquad(raw).data).toEqual({ data: { players: a } });
+  expect(parseScheduledSquad(raw).data).toEqual({ data: { id: 30, players: a } });
   expect(
     fetchFn.mock.calls.map(([, init]) => {
       const h = new Headers(init?.headers);

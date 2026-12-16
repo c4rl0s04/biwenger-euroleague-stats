@@ -1,24 +1,34 @@
 import { z } from 'zod';
 import type { ScheduledSnapshotScope } from './scheduled-snapshot';
 
-type SnapshotRequest = ScheduledSnapshotScope &
-  ({ resource: 'standings' } | { resource: 'market'; marketDate: string });
+export type SnapshotRequest = ScheduledSnapshotScope &
+  (
+    | { resource: 'standings' }
+    | { resource: 'squad'; managerId: string }
+    | { resource: 'market'; marketDate: string }
+  );
 
-interface Observation {
+export interface ScheduledObservation {
   payload: unknown;
   verifiedScope?: SnapshotRequest;
 }
 
-// Neither scheduled endpoint currently guarantees a complete traversal.
+// No scheduled endpoint currently guarantees a complete traversal.
 // Only a trusted reader can supply evidence, never a flag copied from the body.
 export async function readScheduledSnapshot(
   read: () => Promise<unknown>,
   _request: SnapshotRequest
-): Promise<Observation> {
+): Promise<ScheduledObservation> {
   return { payload: await read() };
 }
 
 const signals = z.object({
+  hidden: z.literal(false).optional(),
+  restricted: z.literal(false).optional(),
+  nextCursor: z.null().optional(),
+  // These readers do not traverse pages. A pagination envelope needs an explicit contract.
+  pagination: z.null().optional(),
+  cycleId: z.union([z.string(), z.int()]).transform(String).optional(),
   partial: z.literal(false).optional(),
   private: z.literal(false).optional(),
   complete: z.literal(true).optional(),
@@ -28,7 +38,7 @@ const signals = z.object({
 });
 
 export function snapshotCoverage(
-  { payload, verifiedScope }: Observation,
+  { payload, verifiedScope }: ScheduledObservation,
   request: SnapshotRequest
 ): 'unknown' | 'complete' | 'incompatible' {
   const parsed = signals.extend({ data: signals }).safeParse(payload);
@@ -40,12 +50,21 @@ export function snapshotCoverage(
     )
   )
     return 'incompatible';
+  if (
+    request.resource === 'market' &&
+    parsed.data.cycleId !== undefined &&
+    parsed.data.data.cycleId !== undefined &&
+    parsed.data.cycleId !== parsed.data.data.cycleId
+  )
+    return 'incompatible';
   if (!verifiedScope) return 'unknown';
   if (
     !request.leagueId ||
     request.leagueId !== verifiedScope.leagueId ||
     request.seasonId !== verifiedScope.seasonId ||
     request.resource !== verifiedScope.resource ||
+    (request.resource === 'squad' &&
+      (verifiedScope.resource !== 'squad' || request.managerId !== verifiedScope.managerId)) ||
     (request.resource === 'market' &&
       (verifiedScope.resource !== 'market' || request.marketDate !== verifiedScope.marketDate))
   )

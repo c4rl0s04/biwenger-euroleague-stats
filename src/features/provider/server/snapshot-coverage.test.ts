@@ -16,6 +16,11 @@ it('does not trust assertions of completeness in the response', async () => {
 });
 it.each([
   { partial: true },
+  { restricted: true },
+  { hidden: true },
+  { pagination: { hasMore: true } },
+  { nextCursor: 'abc' },
+
   { private: true },
   { complete: false },
   { next: 'cursor' },
@@ -35,4 +40,10 @@ it.each([
   expect(
     snapshotCoverage({ payload: { data: {} }, verifiedScope: { ...request, ...other } }, request)
   ).toBe('incompatible');
+});
+
+it('rejects contradictory cycle identifiers', () => {
+  expect(snapshotCoverage({ payload: { cycleId: 'old', data: { cycleId: 'new' } } }, request)).toBe(
+    'incompatible'
+  );
 });

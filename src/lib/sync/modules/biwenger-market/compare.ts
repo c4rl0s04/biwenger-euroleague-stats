@@ -16,3 +16,7 @@ export function compareMarketSnapshot(
     changed: !sameMarketSnapshot(saved, listings),
   };
 }
+
+export function hasSellerConflict(listings: MarketListing[], owners: ReadonlyMap<number, string>) {
+  return listings.some((row) => (owners.get(row.player_id) ?? null) !== row.seller_id);
+}

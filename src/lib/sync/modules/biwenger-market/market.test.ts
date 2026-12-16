@@ -124,7 +124,58 @@ describe('Biwenger Market Service', () => {
       }
     );
 
-    it('upserts active market listings and deletes stale ones', async () => {
+    it.each([null, '2'])(
+      'retains the day if a repriced listing omits seller %s',
+      async (seller) => {
+        query.mockReset().mockResolvedValue({
+          rows: [
+            { player_id: 101, seller_id: '1', price: 100 },
+            { player_id: 102, seller_id: seller, price: 200 },
+          ],
+        });
+        const result = await syncBiwengerMarket(manager, {
+          fetchMarketListings: async () => ({
+            data: { sales: [{ player: 101, user: { id: 1 }, price: 300 }] },
+          }),
+        });
+        expect(result.status).toBe('blocked');
+        expect(query).toHaveBeenCalledTimes(1);
+      }
+    );
+    it.each([{ private: true }, { pagination: { next: 'cursor' } }, { cycleId: 'later' }])(
+      'blocks an incompatible market %o',
+      async (flags) => {
+        query.mockReset();
+        const result = await syncBiwengerMarket(manager, {
+          fetchMarketListings: async () => ({ cycleId: 'current', data: { ...flags, sales: [] } }),
+        });
+        expect(result.status).toBe('blocked');
+        expect(query).not.toHaveBeenCalled();
+      }
+    );
+    it.each([null, '2'])(
+      'blocks a seller inconsistent with verified ownership %s',
+      async (seller) => {
+        query.mockReset().mockResolvedValue({ rows: [] });
+        const scoped = {
+          ...manager,
+          context: {
+            ...manager.context,
+            completeOwnershipSeason: '2025-26',
+            verifiedOwners: new Map([[101, '1']]),
+          },
+        } as unknown as SyncManager;
+        const result = await syncBiwengerMarket(scoped, {
+          fetchMarketListings: async () => ({
+            data: { sales: [{ player: 101, user: seller ? { id: seller } : null, price: 300 }] },
+          }),
+        });
+        expect(result.status).toBe('blocked');
+        expect(query).not.toHaveBeenCalled();
+      }
+    );
+
+    it('upserts new listings and folds equivalent duplicates', async () => {
       query.mockReset().mockResolvedValue({ rows: [], rowCount: 0 });
 
       const mockFetch = vi.fn().mockResolvedValue({

@@ -1,37 +1,15 @@
 import {
   readScheduledSnapshot,
   snapshotCoverage,
-  isSuccessfulScheduledSnapshot,
+  parseScheduledLeague,
   type ScheduledSnapshotScope,
 } from '@/features/provider/server';
+import { CONFIG } from '../config';
 import type { SyncManager } from './manager';
-import { z } from 'zod';
+import type { SyncExecutionContext } from './context';
 
-const member = z.object({
-  id: z.union([z.int().positive(), z.string().regex(/^[1-9]\d*$/)]),
-  name: z.string().refine((name) => name.trim().length > 0 && !name.includes('\0')),
-  icon: z
-    .string()
-    .refine((icon) => !icon.includes('\0'))
-    .nullish(),
-});
-
-const leagueStandings = z.object({ data: z.object({ standings: z.array(member).min(1) }) });
-
-export function prepareMembers(payload: unknown, scope: ScheduledSnapshotScope) {
-  if (!isSuccessfulScheduledSnapshot(payload, 'standings', scope))
-    throw new Error('Biwenger returned empty or invalid league standings.');
-  const league = leagueStandings.safeParse(payload);
-  if (!league.success) throw new Error('Biwenger returned empty or invalid league standings.');
-  const members = league.data.data.standings.map(({ id, name, icon }) => ({
-    id: String(id),
-    name,
-    icon: icon?.trim() ? `https://cdn.biwenger.com/${icon}` : null,
-  }));
-  if (new Set(members.map(({ id }) => id)).size !== members.length) {
-    throw new Error('Biwenger league standings contain duplicate member IDs.');
-  }
-  return members;
+function scheduledActor() {
+  return CONFIG.API.USER_ID || process.env.BIWENGER_USER_ID?.trim();
 }
 
 export async function observeStandings(
@@ -46,27 +24,41 @@ export async function observeStandings(
   };
   const observation = await manager.phase('retrieve', () => readScheduledSnapshot(read, request));
   return manager.phase('prepare', () => {
-    const members = prepareMembers(observation.payload, request);
+    const { members, membership } = parseScheduledLeague(
+      observation.payload,
+      request,
+      scheduledActor()
+    );
     const coverage = snapshotCoverage(observation, request);
-    const membership =
-      coverage === 'complete' && request.leagueId
-        ? { seasonId, leagueId: request.leagueId, ids: members.map((member) => member.id) }
-        : null;
-    return { members, coverage, membership };
+    return { members, coverage, membership: coverage === 'incompatible' ? null : membership };
   });
 }
 
+type Membership = NonNullable<SyncExecutionContext['membership']>;
 export function matchesMembership(
-  membership: SyncManager['context']['membership'],
+  membership: SyncExecutionContext['membership'],
   scope: ScheduledSnapshotScope,
   users: { id: string }[]
-) {
-  if (
-    !membership ||
-    membership.seasonId !== scope.seasonId ||
-    membership.leagueId !== scope.leagueId
-  )
-    return false;
-  const ids = new Set(membership.ids);
-  return ids.size === users.length && users.every((user) => ids.has(user.id));
+): membership is Membership {
+  return (
+    !!membership &&
+    membership.actor === scheduledActor() &&
+    membership.seasonId === scope.seasonId &&
+    membership.leagueId === scope.leagueId &&
+    membership.sizes.size === users.length &&
+    users.every(({ id }) => membership.sizes.get(id) !== undefined)
+  );
+}
+
+export function unchangedMembership(before: Membership, after: Membership | null) {
+  return (
+    !!after &&
+    before.leagueId === after.leagueId &&
+    before.actor === after.actor &&
+    before.seasonId === after.seasonId &&
+    before.sizes.size === after.sizes.size &&
+    Array.from(before.sizes).every(
+      ([id, size]) => size !== undefined && after.sizes.get(id) === size
+    )
+  );
 }
