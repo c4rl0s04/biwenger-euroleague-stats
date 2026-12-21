@@ -65,8 +65,8 @@
     "ledger": "tsx -r dotenv/config scripts/finance/manager-cash-ledger.ts"
   },
   "dependencies": {
-    "@sentry/nextjs": "^11.26.0",
-    "@sentry/node": "11.26.0",
+    "@sentry/nextjs": "^11.28.0",
+    "@sentry/node": "11.28.0",
     "@vercel/analytics": "^2.0.1",
     "bcryptjs": "^3.0.3",
     "clsx": "^2.1.1",
@@ -80,7 +80,7 @@
     "maplibre-gl": "6.22.0",
     "next": "^16.5.1",
     "next-auth": "5.0.0-beta.32",
-    "openai": "^7.72.0",
+    "openai": "^7.77.0",
     "pg": "^8.23.1",
     "pg-connection-string": "2.14.1",
     "prop-types": "^15.8.1",
